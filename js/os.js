@@ -5,40 +5,266 @@ const os = {
 
 function tickClock() {
   const n = new Date();
-  document.getElementById("clock").textContent =
-    `${String(n.getHours()).padStart(2, "0")}:${String(n.getMinutes()).padStart(2, "0")}`;
-  document.getElementById("dateLabel").textContent =
-    `${n.getMonth() + 1}月${n.getDate()}日 ${WEEK[n.getDay()]}`;
+  const time = `${String(n.getHours()).padStart(2, "0")}:${String(n.getMinutes()).padStart(2, "0")}`;
+  const date = `${n.getMonth() + 1}月${n.getDate()}日 ${WEEK[n.getDay()]}`;
+  document.getElementById("clock").textContent = time;
+  document.getElementById("dateLabel").textContent = date;
+  const lockClock = document.getElementById("lockClock");
+  const lockDate = document.getElementById("lockDate");
+  if (lockClock) lockClock.textContent = time;
+  if (lockDate) lockDate.textContent = date;
+  syncBattery();
+}
+
+let batteryMonitor = null;
+
+function paintBattery(pct, charging) {
+  const p = Math.max(0, Math.min(100, Math.round(pct)));
+  const bars = p <= 5 ? 0 : p <= 25 ? 1 : p <= 50 ? 2 : p <= 75 ? 3 : 4;
+  const icon = document.getElementById("batteryIcon");
+  if (!icon) return;
+  icon.dataset.bars = String(bars);
+  document.getElementById("batteryBolt").hidden = !charging;
+  document.getElementById("battery").title = (charging ? "充电中 " : "") + p + "%";
+}
+
+function syncBattery() {
+  if (!batteryMonitor) return;
+  paintBattery(batteryMonitor.level * 100, batteryMonitor.charging);
 }
 
 function initBattery() {
-  const set = (pct, charging) => {
-    const p = Math.max(1, Math.min(100, Math.round(pct)));
-    document.getElementById("batteryLevel").style.width = p + "%";
-    document.getElementById("batteryText").textContent = (charging ? "⚡" : "") + p + "%";
-    document.getElementById("batteryLevel").style.background = p < 20
-      ? "linear-gradient(180deg,#f0b0a0,#c45c26)"
-      : "linear-gradient(180deg,#d8f0a8,#8fbf4a)";
+  const bind = (b) => {
+    batteryMonitor = b;
+    syncBattery();
+    b.addEventListener("levelchange", syncBattery);
+    b.addEventListener("chargingchange", syncBattery);
   };
   if (navigator.getBattery) {
-    navigator.getBattery().then((b) => {
-      const up = () => set(b.level * 100, b.charging);
-      up();
-      b.addEventListener("levelchange", up);
-      b.addEventListener("chargingchange", up);
-    }).catch(() => set(78, false));
-  } else set(78, false);
+    navigator.getBattery().then(bind).catch(() => {});
+  }
+  document.addEventListener("visibilitychange", () => {
+    if (!document.hidden) syncBattery();
+  });
+}
+
+function applyTheme(id) {
+  const ok = THEMES.some((t) => t.id === id) ? id : "warm";
+  document.documentElement.dataset.theme = ok;
+  save(STORE.theme, ok);
+}
+
+let lockDigits = "";
+let lockSetup = "";
+let lockMode = "unlock";
+
+function currentPin() {
+  const pin = load(STORE.pin, "");
+  return typeof pin === "string" ? pin : "";
+}
+
+function isLocked() {
+  const el = document.getElementById("lockScreen");
+  return Boolean(el && !el.hidden);
+}
+
+function lockHintText() {
+  if (lockMode === "setup") return "设定 6 位锁屏密码";
+  if (lockMode === "confirm") return "再输入一次以确认";
+  return "输入锁屏密码";
+}
+
+function paintLockDots() {
+  const dots = document.getElementById("lockDots");
+  if (!dots) return;
+  dots.innerHTML = Array.from({ length: 6 }, (_, i) =>
+    `<span class="lock-dot${i < lockDigits.length ? " on" : ""}"></span>`
+  ).join("");
+  const hint = document.getElementById("lockHint");
+  if (hint) hint.textContent = lockHintText();
+}
+
+function lockFail(msg) {
+  const screen = document.getElementById("lockScreen");
+  screen.classList.remove("err");
+  void screen.offsetWidth;
+  screen.classList.add("err");
+  lockDigits = "";
+  paintLockDots();
+  if (msg) document.getElementById("lockHint").textContent = msg;
+}
+
+function lockPush(ch) {
+  if (!isLocked() || lockDigits.length >= 6) return;
+  lockDigits += ch;
+  paintLockDots();
+  if (lockDigits.length === 6) lockSubmit();
+}
+
+function lockBack() {
+  if (!isLocked()) return;
+  lockDigits = lockDigits.slice(0, -1);
+  paintLockDots();
+}
+
+function lockSubmit() {
+  const saved = currentPin();
+  if (lockMode === "setup") {
+    lockSetup = lockDigits;
+    lockDigits = "";
+    lockMode = "confirm";
+    paintLockDots();
+    return;
+  }
+  if (lockMode === "confirm") {
+    if (lockDigits === lockSetup) {
+      save(STORE.pin, lockDigits);
+      unlockNow();
+    } else {
+      lockMode = "setup";
+      lockSetup = "";
+      lockFail("两次不一致，请重试");
+    }
+    return;
+  }
+  if (saved && lockDigits === saved) unlockNow();
+  else lockFail("密码错误");
+}
+
+function lockNow() {
+  closeLauncher();
+  lockDigits = "";
+  lockSetup = "";
+  lockMode = currentPin() ? "unlock" : "setup";
+  const screen = document.getElementById("lockScreen");
+  screen.hidden = false;
+  screen.classList.remove("err");
+  document.getElementById("os").classList.add("is-locked");
+  paintLockDots();
+}
+
+function unlockNow() {
+  const screen = document.getElementById("lockScreen");
+  screen.hidden = true;
+  screen.classList.remove("err");
+  document.getElementById("os").classList.remove("is-locked");
+  lockDigits = "";
+  lockSetup = "";
+}
+
+function initLock() {
+  const pad = document.getElementById("lockPad");
+  pad.innerHTML = ["1", "2", "3", "4", "5", "6", "7", "8", "9"].map((k) =>
+    `<button class="lock-key" data-k="${k}">${k}</button>`
+  ).join("") +
+    `<button class="lock-key wide" data-k="0">0</button>`;
+  pad.addEventListener("click", (e) => {
+    const btn = e.target.closest("[data-k]");
+    if (!btn || !isLocked()) return;
+    lockPush(btn.dataset.k);
+  });
+  document.getElementById("statusLock").addEventListener("click", (e) => {
+    e.stopPropagation();
+    if (!isLocked()) lockNow();
+  });
+  window.addEventListener("keydown", (e) => {
+    if (!isLocked()) return;
+    if (e.key >= "0" && e.key <= "9") {
+      e.preventDefault();
+      lockPush(e.key);
+    } else if (e.key === "Backspace") {
+      e.preventDefault();
+      lockBack();
+    }
+  }, true);
+  lockNow();
+}
+
+const DOCK_BTN = 48;
+const DOCK_GAP = 16;
+const DOCK_PAD_X = 28;
+
+function dockCapacity() {
+  const wrap = document.querySelector(".dock-wrap");
+  const cs = getComputedStyle(wrap);
+  const inner = wrap.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
+  const avail = Math.max(0, inner - DOCK_PAD_X);
+  const n = APPS.length;
+  const allW = n * DOCK_BTN + Math.max(0, n - 1) * DOCK_GAP;
+  if (allW <= avail) return { visible: n, launcher: false };
+  let vis = 0;
+  for (let i = 0; i <= n; i++) {
+    const icons = i + 1;
+    const w = icons * DOCK_BTN + Math.max(0, icons - 1) * DOCK_GAP;
+    if (w <= avail) vis = i;
+    else break;
+  }
+  return { visible: vis, launcher: true };
+}
+
+function closeLauncher() {
+  const panel = document.getElementById("launcher");
+  if (!panel || panel.hidden) return false;
+  panel.hidden = true;
+  document.querySelector(".dock-wrap").classList.remove("launcher-open");
+  return true;
+}
+
+function toggleLauncher() {
+  const panel = document.getElementById("launcher");
+  if (!panel.hidden) {
+    closeLauncher();
+    return;
+  }
+  panel.hidden = false;
+  document.querySelector(".dock-wrap").classList.add("launcher-open");
+}
+
+function updateDockOverflow() {
+  const dock = document.getElementById("dock");
+  const launcherBtn = document.getElementById("launcherBtn");
+  const grid = document.getElementById("launcherGrid");
+  if (!dock || !launcherBtn) return;
+  const { visible, launcher } = dockCapacity();
+  APPS.forEach((a, i) => {
+    const btn = dock.querySelector(`[data-app="${a.id}"]`);
+    if (btn) btn.hidden = launcher && i >= visible;
+  });
+  launcherBtn.hidden = !launcher;
+  const overflow = launcher ? APPS.slice(visible) : [];
+  grid.innerHTML = overflow.map((a) =>
+    `<button class="launcher-item" data-app="${a.id}" title="${a.name}">${ICONS[a.id]}<span>${a.name}</span></button>`
+  ).join("");
+  if (!launcher) closeLauncher();
+  document.getElementById("os").classList.toggle("launcher-visible", launcher);
 }
 
 function renderDock() {
   const dock = document.getElementById("dock");
   dock.innerHTML = APPS.map((a) =>
     `<button class="dock-btn" data-app="${a.id}" title="${a.name}">${ICONS[a.id]}</button>`
-  ).join("");
+  ).join("") +
+    `<button class="dock-btn" id="launcherBtn" title="应用" hidden>${ICONS.launcher}</button>`;
   dock.addEventListener("click", (e) => {
+    if (e.target.closest("#launcherBtn")) {
+      toggleLauncher();
+      return;
+    }
     const btn = e.target.closest("[data-app]");
     if (btn) launch(btn.dataset.app);
   });
+  document.getElementById("launcherGrid").addEventListener("click", (e) => {
+    const item = e.target.closest("[data-app]");
+    if (!item) return;
+    launch(item.dataset.app);
+    closeLauncher();
+  });
+  document.addEventListener("pointerdown", (e) => {
+    if (e.target.closest("#launcher, #launcherBtn")) return;
+    closeLauncher();
+  });
+  new ResizeObserver(() => updateDockOverflow()).observe(document.querySelector(".dock-wrap"));
+  updateDockOverflow();
 }
 
 function mountApp(id, root) {
@@ -53,13 +279,50 @@ function visibleCards() {
 function wrapOffset(i, active, n) {
   if (n <= 1) return 0;
   let d = ((i - active) % n + n) % n;
-  if (d > n / 2) d -= n;
+  if (d > Math.floor(n / 2)) d -= n;
   return d;
 }
 
 function cardStep() {
   const stage = document.getElementById("stage");
   return Math.max(88, Math.min(stage.clientWidth * 0.14, 126));
+}
+
+function persistSession() {
+  save(STORE.session, {
+    cards: os.cards.map((c) => ({ id: c.id, state: c.state })),
+    active: os.cards[os.active]?.id ?? null
+  });
+}
+
+function restoreSession() {
+  const session = load(STORE.session, null);
+  const known = new Set(APPS.map((a) => a.id));
+  if (!session || !Array.isArray(session.cards)) {
+    launch("photos");
+    launch("calendar");
+    launch("todo");
+    os.active = os.cards.findIndex((c) => c.id === "calendar");
+    layout();
+    return;
+  }
+  const cards = [];
+  const seen = new Set();
+  session.cards.forEach((c) => {
+    if (!c || !known.has(c.id) || seen.has(c.id)) return;
+    seen.add(c.id);
+    cards.push(c);
+  });
+  cards.forEach((c) => launch(c.id));
+  cards.forEach((c) => {
+    const card = os.cards.find((x) => x.id === c.id);
+    if (!card) return;
+    card.state = c.state === "maximized" || c.state === "minimized" ? c.state : "normal";
+    syncWinButtons(card);
+  });
+  const ai = os.cards.findIndex((c) => c.id === session.active);
+  os.active = ai >= 0 ? ai : Math.max(0, os.cards.length - 1);
+  layout();
 }
 
 function launch(id) {
@@ -78,10 +341,6 @@ function launch(id) {
     <div class="card-head">
       <div class="mini">${ICONS[id]}</div>
       <h2>${meta.name}</h2>
-      ${id === "draw" ? `<div class="win-btns">
-        <button class="win-btn min" title="最小化" aria-label="最小化">–</button>
-        <button class="win-btn max" title="最大化" aria-label="最大化">□</button>
-      </div>` : ""}
       <button class="close" data-close="${id}">×</button>
     </div>
     <div class="card-body" data-body="${id}"></div>`;
@@ -93,12 +352,9 @@ function launch(id) {
     e.stopPropagation();
     closeApp(id);
   });
-  const minBtn = el.querySelector(".win-btn.min");
-  const maxBtn = el.querySelector(".win-btn.max");
-  if (minBtn) minBtn.addEventListener("click", (e) => { e.stopPropagation(); minimizeApp(id); });
-  if (maxBtn) maxBtn.addEventListener("click", (e) => { e.stopPropagation(); toggleMaximize(id); });
   el.addEventListener("pointerdown", (e) => onCardPointer(e, id));
   mountApp(id, el.querySelector("[data-body]"));
+  syncWinButtons(card);
   layout();
 }
 
@@ -107,17 +363,23 @@ function closeApp(id) {
   if (i < 0) return;
   os.cards[i].el.remove();
   os.cards.splice(i, 1);
-  os.active = Math.max(0, Math.min(os.active, os.cards.length - 1));
+  if (!os.cards.length) {
+    os.active = 0;
+  } else if (os.active > i) {
+    os.active -= 1;
+  } else {
+    os.active = Math.min(os.active, os.cards.length - 1);
+  }
   layout();
 }
 
 function syncWinButtons(card) {
-  const maxBtn = card.el.querySelector(".win-btn.max");
-  if (!maxBtn) return;
+  const fsBtn = card.el.querySelector("#fs");
+  if (!fsBtn) return;
   const maxed = card.state === "maximized";
-  maxBtn.textContent = maxed ? "❐" : "□";
-  maxBtn.title = maxed ? "还原" : "最大化";
-  maxBtn.setAttribute("aria-label", maxBtn.title);
+  fsBtn.textContent = maxed ? "退出全屏" : "全屏";
+  fsBtn.title = fsBtn.textContent;
+  fsBtn.setAttribute("aria-label", fsBtn.textContent);
 }
 
 function toggleMaximize(id) {
@@ -180,25 +442,13 @@ function focusCard(card) {
 }
 
 function cardAt(x, y) {
-  const vis = visibleCards();
-  if (!vis.length) return null;
-  const active = os.cards[os.active];
-  if (active && active.state !== "minimized") {
-    const r = active.el.getBoundingClientRect();
-    if (x >= r.left && x <= r.right && y >= r.top && y <= r.bottom) return active;
-  }
-  let best = null, bestDist = Infinity;
-  vis.forEach((c) => {
-    if (c === active) return;
+  const hits = visibleCards().filter((c) => {
+    if (c.el.style.opacity === "0") return false;
     const r = c.el.getBoundingClientRect();
-    if (x < r.left || x > r.right || y < r.top || y > r.bottom) return;
-    const d = Math.hypot(x - (r.left + r.right) / 2, y - (r.top + r.bottom) / 2);
-    if (d < bestDist) {
-      bestDist = d;
-      best = c;
-    }
+    return x >= r.left && x <= r.right && y >= r.top && y <= r.bottom;
   });
-  return best;
+  hits.sort((a, b) => (parseInt(b.el.style.zIndex, 10) || 0) - (parseInt(a.el.style.zIndex, 10) || 0));
+  return hits[0] || null;
 }
 
 function beginCardSelect(e, card) {
@@ -256,6 +506,7 @@ function renderMinTray() {
 }
 
 function layout(extraX = 0, extraY = 0) {
+  updateDockOverflow();
   document.getElementById("emptyHint").classList.toggle("show", os.cards.length === 0);
   renderMinTray();
 
@@ -264,25 +515,34 @@ function layout(extraX = 0, extraY = 0) {
     c.el.classList.toggle("minimized", c.state === "minimized");
   });
 
+  const deck = document.getElementById("deck");
   const maxed = os.cards.find((c) => c.state === "maximized");
   if (maxed) {
+    if (maxed.el.parentElement !== document.body) document.body.appendChild(maxed.el);
     os.cards.forEach((c) => {
       if (c === maxed) {
         c.el.classList.add("active");
         c.el.style.opacity = "1";
         c.el.style.pointerEvents = "auto";
-        c.el.style.zIndex = "200";
-        c.el.style.left = "50%";
-        c.el.style.top = "50%";
-        c.el.style.transform = "translate(-50%,-50%)";
+        c.el.style.zIndex = "400";
+        c.el.style.left = "0";
+        c.el.style.top = "0";
+        c.el.style.right = "0";
+        c.el.style.bottom = "0";
+        c.el.style.transform = "none";
       } else if (c.state !== "minimized") {
         c.el.classList.remove("active");
         c.el.style.opacity = "0";
         c.el.style.pointerEvents = "none";
       }
     });
+    persistSession();
     return;
   }
+
+  os.cards.forEach((c) => {
+    if (c.el.parentElement !== deck) deck.appendChild(c.el);
+  });
 
   const vis = visibleCards();
   let activeVis = vis.findIndex((c) => c === os.cards[os.active]);
@@ -298,18 +558,21 @@ function layout(extraX = 0, extraY = 0) {
     c.el.classList.toggle("active", offset === 0);
     c.el.style.zIndex = String(100 - abs);
     c.el.style.opacity = abs > 3 ? "0" : "1";
-    c.el.style.pointerEvents = abs > 2 ? "none" : "auto";
+    c.el.style.pointerEvents = abs > 3 ? "none" : "auto";
     const x = offset * step + extraX;
     const z = -abs * 56;
     const s = offset === 0 ? 1 : Math.max(0.78, 1 - abs * 0.1);
     c.el.style.left = "50%";
     c.el.style.top = "50%";
+    c.el.style.right = "";
+    c.el.style.bottom = "";
     c.el.style.transform = `translate(-50%,-50%) translateX(${x}px) translateY(${extraY}px) translateZ(${z}px) scale(${s})`;
   });
+  persistSession();
 }
 
 function onCardPointer(e, id) {
-  if (e.target.closest("button, input, textarea, select, canvas, a, .lightbox, .draw-bar, .photo-del, .min-chip")) return;
+  if (e.target.closest("button, input, textarea, select, canvas, a, .lightbox, .draw-bar, .draw-viewport, .photo-del, .min-chip")) return;
   const i = os.cards.findIndex((c) => c.id === id);
   const card = os.cards[i];
   if (!card || card.state === "maximized" || card.state === "minimized") return;

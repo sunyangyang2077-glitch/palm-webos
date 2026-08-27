@@ -7,7 +7,7 @@
   <link rel="preconnect" href="https://fonts.googleapis.com" />
   <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
   <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
-  <link rel="stylesheet" href="css/style.css" />
+  <link rel="stylesheet" href="css/style.css?v=draw-16-9" />
 </head>
 <body>
   <div class="os" id="os">
@@ -16,10 +16,16 @@
       <div class="clock" id="clock">00:00</div>
       <div class="status-right">
         <span id="dateLabel">—</span>
-        <span class="battery" title="电量">
-          <span class="battery-shell"><span class="battery-level" id="batteryLevel"></span></span>
-          <span id="batteryText">--%</span>
+        <span class="battery" id="battery" title="电量">
+          <span class="batt-icon" id="batteryIcon" data-bars="3">
+            <span class="batt-body"><span class="batt-fill"></span></span>
+            <span class="batt-nub"></span>
+          </span>
+          <span class="batt-bolt" id="batteryBolt" hidden>⚡</span>
         </span>
+        <button class="status-lock" id="statusLock" title="锁屏">
+          <svg viewBox="0 0 16 16" aria-hidden="true"><rect x="4" y="7.5" width="8" height="6.5" rx="1.4" fill="currentColor"/><path d="M5.6 7.5V5.4a2.4 2.4 0 014.8 0v2.1" fill="none" stroke="currentColor" stroke-width="1.5" stroke-linecap="round"/></svg>
+        </button>
       </div>
     </header>
     <main class="stage" id="stage">
@@ -27,21 +33,35 @@
       <div class="deck" id="deck"></div>
     </main>
     <div class="dock-wrap">
+      <div class="launcher" id="launcher" hidden>
+        <div class="launcher-head">应用</div>
+        <div class="launcher-grid" id="launcherGrid"></div>
+      </div>
       <nav class="dock" id="dock"></nav>
+    </div>
+    <div class="lock" id="lockScreen">
+      <div class="lock-time" id="lockClock">00:00</div>
+      <div class="lock-date" id="lockDate">—</div>
+      <p class="lock-hint" id="lockHint">输入锁屏密码</p>
+      <div class="lock-dots" id="lockDots"></div>
+      <div class="lock-pad" id="lockPad"></div>
     </div>
   </div>
 
   <script src="js/utils.js"></script>
   <script src="js/icons.js"></script>
-  <script src="js/os.js"></script>
+  <script src="js/os.js?v=lock-nodel"></script>
   <script src="js/apps/calendar.js"></script>
+  <script src="js/apps/clock.js"></script>
+  <script src="js/apps/stopwatch.js"></script>
   <script src="js/apps/calculator.js"></script>
-  <script src="js/apps/draw.js"></script>
+  <script src="js/apps/draw.js?v=draw-fill-zoom"></script>
   <script src="js/apps/notes.js"></script>
   <script src="js/apps/photos.js"></script>
   <script src="js/apps/weather.js"></script>
   <script src="js/apps/todo.js"></script>
   <script src="js/apps/stocks.js"></script>
+  <script src="js/apps/settings.js"></script>
   <script src="js/main.js"></script>
 </body>
 </html>

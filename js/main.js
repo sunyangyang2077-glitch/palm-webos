@@ -1,4 +1,6 @@
 window.addEventListener("keydown", (e) => {
+  if (isLocked()) return;
+  if (e.key === "Escape" && closeLauncher()) return;
   if (!os.cards.length) return;
   if (e.key === "Escape") {
     restoreMaximized();
@@ -9,13 +11,11 @@ window.addEventListener("keydown", (e) => {
 });
 window.addEventListener("resize", () => layout());
 
+applyTheme(load(STORE.theme, "warm"));
 renderDock();
 bindCardInteractions();
 tickClock();
 setInterval(tickClock, 1000);
 initBattery();
-launch("photos");
-launch("calendar");
-launch("todo");
-os.active = os.cards.findIndex((c) => c.id === "calendar");
-layout();
+restoreSession();
+initLock();

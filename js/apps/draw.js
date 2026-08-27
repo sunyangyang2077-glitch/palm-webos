@@ -1,43 +1,151 @@
 PalmApps.draw = function mountDraw(root) {
-  root.innerHTML = `<div class="draw"><canvas></canvas><div class="draw-bar"></div></div>`;
+  root.innerHTML = `<div class="draw">
+    <div class="draw-viewport"><div class="draw-sheet"><canvas></canvas></div></div>
+    <div class="draw-bar"></div>
+  </div>`;
   const colors = ["#3a3128", "#c45c26", "#c0392b", "#e0a14a", "#2e7d4f", "#2b6cb0", "#7c4a9e", "#ffffff"];
   const bar = root.querySelector(".draw-bar");
   bar.innerHTML = colors.map((c, i) =>
     `<button class="swatch${i === 0 ? " on" : ""}" data-c="${c}" style="background:${c};${c === "#ffffff" ? "border:1px solid #ccc" : ""}"></button>`
   ).join("") +
-    `<input type="range" min="2" max="24" value="5" id="sz" />` +
+    `<input type="range" min="2" max="24" value="5" id="sz" title="笔刷" />` +
     `<button class="ghost" id="eraser">橡皮</button>` +
     `<button class="ghost" id="undo">撤销</button>` +
-    `<button class="ghost" id="clr">清空</button>`;
+    `<button class="ghost" id="clr">清空</button>` +
+    `<span class="zoom-label">缩放</span>` +
+    `<input type="range" min="50" max="400" value="100" id="zoom" />` +
+    `<span class="zoom-label" id="zoomVal">100%</span>` +
+    `<button class="ghost" id="fs">全屏</button>`;
+  const viewport = root.querySelector(".draw-viewport");
   const canvas = root.querySelector("canvas");
   const ctx = canvas.getContext("2d");
-  let color = "#3a3128", size = 5, drawing = false, last = null, stack = [], ready = false;
+  let color = "#3a3128", size = 5, drawing = false, last = null, stack = [];
+  let ready = false, userZoom = 1, logicalW = 0, logicalH = 0, erasing = false;
+  const saved = localStorage.getItem(STORE.drawing) || "";
+  const PAPER_W = 1280;
+  const PAPER_H = 720;
+
+  const dpr = () => devicePixelRatio || 1;
+  const setCtx = () => ctx.setTransform(dpr(), 0, 0, dpr(), 0, 0);
   const snap = () => stack.push(canvas.toDataURL());
-  const restore = (src, done) => {
+  const viewScale = () => {
+    if (logicalW < 1 || logicalH < 1) return 1;
+    const vw = viewport.clientWidth;
+    const vh = viewport.clientHeight;
+    if (vw < 1 || vh < 1) return 1;
+    return Math.min(vw / logicalW, vh / logicalH);
+  };
+  const isMaxed = () => os.cards.find((c) => c.id === "draw")?.state === "maximized";
+  const syncZoomUi = () => {
+    const pct = Math.round(userZoom * 100);
+    bar.querySelector("#zoom").value = String(pct);
+    bar.querySelector("#zoomVal").textContent = `${pct}%`;
+  };
+  const zoomToFill = () => {
+    if (logicalW < 1 || logicalH < 1) return;
+    const vw = viewport.clientWidth;
+    const vh = viewport.clientHeight;
+    const contain = viewScale();
+    if (contain < 1e-6 || vw < 8 || vh < 8) return;
+    const cover = Math.max(vw / logicalW, vh / logicalH);
+    userZoom = Math.min(4, Math.max(0.5, cover / contain));
+    syncZoomUi();
+    applyView();
+  };
+  const applyView = () => {
+    if (logicalW < 1 || logicalH < 1) return;
+    const zoom = userZoom * viewScale();
+    canvas.style.width = `${logicalW * zoom}px`;
+    canvas.style.height = `${logicalH * zoom}px`;
+    const g = 24 * zoom;
+    canvas.style.backgroundSize = `${g}px ${g}px`;
+  };
+  const allocPaper = (w, h) => {
+    logicalW = Math.max(1, w);
+    logicalH = Math.max(1, h);
+    canvas.width = Math.max(1, Math.round(logicalW * dpr()));
+    canvas.height = Math.max(1, Math.round(logicalH * dpr()));
+    setCtx();
+    applyView();
+  };
+  const paintImage = (src, done) => {
     if (!src) { done?.(); return; }
     const img = new Image();
     img.onload = () => {
-      ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
-      ctx.drawImage(img, 0, 0, canvas.clientWidth, canvas.clientHeight);
+      setCtx();
+      ctx.globalCompositeOperation = "source-over";
+      ctx.clearRect(0, 0, logicalW, logicalH);
+      ctx.drawImage(img, 0, 0, logicalW, logicalH);
       done?.();
     };
     img.src = src;
   };
-  const resize = () => {
-    const snapshot = ready ? canvas.toDataURL() : (localStorage.getItem(STORE.drawing) || "");
-    const r = canvas.getBoundingClientRect();
-    canvas.width = Math.max(1, r.width * devicePixelRatio);
-    canvas.height = Math.max(1, r.height * devicePixelRatio);
-    ctx.setTransform(devicePixelRatio, 0, 0, devicePixelRatio, 0, 0);
-    restore(snapshot, () => { ready = true; });
+  const paintSaved = (img) => {
+    setCtx();
+    ctx.globalCompositeOperation = "source-over";
+    ctx.clearRect(0, 0, logicalW, logicalH);
+    const dw = img.naturalWidth / dpr();
+    const dh = img.naturalHeight / dpr();
+    const s = Math.min(logicalW / dw, logicalH / dh);
+    const w = dw * s;
+    const h = dh * s;
+    ctx.drawImage(img, (logicalW - w) / 2, (logicalH - h) / 2, w, h);
   };
-  requestAnimationFrame(resize);
-  new ResizeObserver(resize).observe(canvas);
+  const bootEmpty = () => {
+    if (ready) return;
+    if (viewport.clientWidth < 8 || viewport.clientHeight < 8) return;
+    allocPaper(PAPER_W, PAPER_H);
+    ready = true;
+    if (isMaxed()) {
+      userZoom = 1;
+      syncZoomUi();
+      applyView();
+    } else {
+      zoomToFill();
+    }
+  };
+  const bootSaved = (src) => {
+    const img = new Image();
+    img.onload = () => {
+      allocPaper(PAPER_W, PAPER_H);
+      paintSaved(img);
+      ready = true;
+      if (isMaxed()) {
+        userZoom = 1;
+        syncZoomUi();
+        applyView();
+      } else {
+        zoomToFill();
+      }
+    };
+    img.onerror = bootEmpty;
+    img.src = src;
+  };
+
+  if (saved) bootSaved(saved);
+  else requestAnimationFrame(bootEmpty);
+  new ResizeObserver(() => {
+    if (!ready) {
+      if (!saved) bootEmpty();
+      return;
+    }
+    applyView();
+  }).observe(viewport);
+  const cardEl = os.cards.find((c) => c.id === "draw")?.el;
+  cardEl?.addEventListener("transitionend", (e) => {
+    if (e.propertyName !== "width" && e.propertyName !== "transform") return;
+    if (!isMaxed()) zoomToFill();
+  });
+
   const pos = (e) => {
     const r = canvas.getBoundingClientRect();
-    return { x: e.clientX - r.left, y: e.clientY - r.top };
+    return {
+      x: r.width ? (e.clientX - r.left) * (logicalW / r.width) : 0,
+      y: r.height ? (e.clientY - r.top) * (logicalH / r.height) : 0
+    };
   };
   canvas.addEventListener("pointerdown", (e) => {
+    e.preventDefault();
     drawing = true;
     canvas.setPointerCapture(e.pointerId);
     snap();
@@ -46,7 +154,8 @@ PalmApps.draw = function mountDraw(root) {
   canvas.addEventListener("pointermove", (e) => {
     if (!drawing) return;
     const p = pos(e);
-    ctx.strokeStyle = color;
+    ctx.globalCompositeOperation = erasing ? "destination-out" : "source-over";
+    ctx.strokeStyle = erasing ? "#000" : color;
     ctx.lineWidth = size;
     ctx.lineCap = "round";
     ctx.lineJoin = "round";
@@ -65,22 +174,46 @@ PalmApps.draw = function mountDraw(root) {
   bar.addEventListener("click", (e) => {
     const s = e.target.closest(".swatch");
     if (s) {
+      erasing = false;
       color = s.dataset.c;
+      bar.querySelector("#eraser").classList.remove("on");
       bar.querySelectorAll(".swatch").forEach((x) => x.classList.toggle("on", x === s));
     }
   });
   bar.querySelector("#sz").oninput = (e) => size = Number(e.target.value);
-  bar.querySelector("#eraser").onclick = () => { color = "#fffdf8"; };
-  bar.querySelector("#clr").onclick = () => { snap(); ctx.clearRect(0, 0, canvas.width, canvas.height); end(); };
+  bar.querySelector("#zoom").oninput = (e) => {
+    userZoom = Number(e.target.value) / 100;
+    bar.querySelector("#zoomVal").textContent = `${e.target.value}%`;
+    applyView();
+  };
+  bar.querySelector("#eraser").onclick = () => {
+    erasing = true;
+    bar.querySelectorAll(".swatch").forEach((x) => x.classList.remove("on"));
+    bar.querySelector("#eraser").classList.add("on");
+  };
+  bar.querySelector("#clr").onclick = () => {
+    snap();
+    setCtx();
+    ctx.globalCompositeOperation = "source-over";
+    ctx.clearRect(0, 0, logicalW, logicalH);
+    end();
+  };
+  bar.querySelector("#fs").onclick = () => {
+    const leaving = isMaxed();
+    toggleMaximize("draw");
+    if (leaving) {
+      const fill = () => { if (!isMaxed()) zoomToFill(); };
+      requestAnimationFrame(fill);
+      setTimeout(fill, 400);
+    } else {
+      userZoom = 1;
+      syncZoomUi();
+      requestAnimationFrame(applyView);
+    }
+  };
   bar.querySelector("#undo").onclick = () => {
     const url = stack.pop();
     if (!url) return;
-    const i = new Image();
-    i.onload = () => {
-      ctx.clearRect(0, 0, canvas.width, canvas.height);
-      ctx.drawImage(i, 0, 0, canvas.clientWidth, canvas.clientHeight);
-      end();
-    };
-    i.src = url;
+    paintImage(url, end);
   };
 };

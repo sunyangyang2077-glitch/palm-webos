@@ -7,8 +7,18 @@ const STORE = {
   drawing: "palm.drawing",
   watch: "palm.watch",
   city: "palm.city",
-  photos: "palm.photos"
+  photos: "palm.photos",
+  session: "palm.session",
+  theme: "palm.theme",
+  pin: "palm.pin"
 };
+
+const THEMES = [
+  { id: "warm", name: "暖沙" },
+  { id: "ocean", name: "海湾" },
+  { id: "forest", name: "竹影" },
+  { id: "dusk", name: "暮紫" }
+];
 
 const PalmApps = {};
 
