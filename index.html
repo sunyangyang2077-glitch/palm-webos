@@ -1,0 +1,47 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, user-scalable=no" />
+  <title>palm webOS</title>
+  <link rel="preconnect" href="https://fonts.googleapis.com" />
+  <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin />
+  <link href="https://fonts.googleapis.com/css2?family=Nunito:wght@400;500;600;700;800&display=swap" rel="stylesheet" />
+  <link rel="stylesheet" href="css/style.css" />
+</head>
+<body>
+  <div class="os" id="os">
+    <header class="status" id="statusBar">
+      <div class="brand">palm</div>
+      <div class="clock" id="clock">00:00</div>
+      <div class="status-right">
+        <span id="dateLabel">—</span>
+        <span class="battery" title="电量">
+          <span class="battery-shell"><span class="battery-level" id="batteryLevel"></span></span>
+          <span id="batteryText">--%</span>
+        </span>
+      </div>
+    </header>
+    <main class="stage" id="stage">
+      <div class="empty-hint" id="emptyHint">点按下方图标打开应用</div>
+      <div class="deck" id="deck"></div>
+    </main>
+    <div class="dock-wrap">
+      <nav class="dock" id="dock"></nav>
+    </div>
+  </div>
+
+  <script src="js/utils.js"></script>
+  <script src="js/icons.js"></script>
+  <script src="js/os.js"></script>
+  <script src="js/apps/calendar.js"></script>
+  <script src="js/apps/calculator.js"></script>
+  <script src="js/apps/draw.js"></script>
+  <script src="js/apps/notes.js"></script>
+  <script src="js/apps/photos.js"></script>
+  <script src="js/apps/weather.js"></script>
+  <script src="js/apps/todo.js"></script>
+  <script src="js/apps/stocks.js"></script>
+  <script src="js/main.js"></script>
+</body>
+</html>

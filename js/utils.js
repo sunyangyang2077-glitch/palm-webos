@@ -1,0 +1,31 @@
+const WEEK = ["星期日", "星期一", "星期二", "星期三", "星期四", "星期五", "星期六"];
+const DOW = ["日", "一", "二", "三", "四", "五", "六"];
+const STORE = {
+  notes: "palm.notes",
+  todos: "palm.todos",
+  events: "palm.events",
+  drawing: "palm.drawing",
+  watch: "palm.watch",
+  city: "palm.city",
+  photos: "palm.photos"
+};
+
+const PalmApps = {};
+
+const load = (k, fallback) => {
+  try { return JSON.parse(localStorage.getItem(k)) ?? fallback; } catch { return fallback; }
+};
+const save = (k, v) => {
+  try {
+    localStorage.setItem(k, JSON.stringify(v));
+    return true;
+  } catch {
+    return false;
+  }
+};
+const uid = () => Math.random().toString(36).slice(2, 9);
+const fmtDate = (d) =>
+  `${d.getFullYear()}-${String(d.getMonth() + 1).padStart(2, "0")}-${String(d.getDate()).padStart(2, "0")}`;
+const esc = (s) => String(s).replace(/[&<>"']/g, (c) => ({
+  "&": "&amp;", "<": "&lt;", ">": "&gt;", "\"": "&quot;", "'": "&#39;"
+}[c]));
