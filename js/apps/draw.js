@@ -1,4 +1,4 @@
-PalmApps.draw = function mountDraw(root) {
+PalmApps.draw = function mountDraw(root, cardId) {
   root.innerHTML = `<div class="draw">
     <div class="draw-viewport"><div class="draw-sheet"><canvas></canvas></div></div>
     <div class="draw-bar"></div>
@@ -8,22 +8,32 @@ PalmApps.draw = function mountDraw(root) {
   bar.innerHTML = colors.map((c, i) =>
     `<button class="swatch${i === 0 ? " on" : ""}" data-c="${c}" style="background:${c};${c === "#ffffff" ? "border:1px solid #ccc" : ""}"></button>`
   ).join("") +
-    `<input type="range" min="2" max="24" value="5" id="sz" title="笔刷" />` +
-    `<button class="ghost" id="eraser">橡皮</button>` +
-    `<button class="ghost" id="undo">撤销</button>` +
-    `<button class="ghost" id="clr">清空</button>` +
+    `<input type="range" min="2" max="24" value="5" class="draw-sz" title="笔刷" />` +
+    `<button class="ghost draw-eraser">橡皮</button>` +
+    `<button class="ghost draw-undo">撤销</button>` +
+    `<button class="ghost draw-clr">清空</button>` +
     `<span class="zoom-label">缩放</span>` +
-    `<input type="range" min="50" max="400" value="100" id="zoom" />` +
-    `<span class="zoom-label" id="zoomVal">100%</span>` +
-    `<button class="ghost" id="fs">全屏</button>`;
+    `<input type="range" min="50" max="400" value="100" class="draw-zoom" />` +
+    `<span class="zoom-label draw-zoom-val">100%</span>` +
+    `<button class="ghost draw-fs">全屏</button>`;
   const viewport = root.querySelector(".draw-viewport");
   const canvas = root.querySelector("canvas");
   const ctx = canvas.getContext("2d");
   let color = "#3a3128", size = 5, drawing = false, last = null, stack = [];
   let ready = false, userZoom = 1, logicalW = 0, logicalH = 0, erasing = false;
-  const saved = localStorage.getItem(STORE.drawing) || "";
+  const storeKey = `${STORE.drawing}.${cardId}`;
+  const loadSaved = () => {
+    try {
+      const own = localStorage.getItem(storeKey);
+      if (own) return own;
+      if (cardId === "draw") return localStorage.getItem(STORE.drawing) || "";
+    } catch {}
+    return "";
+  };
+  const saved = loadSaved();
   const PAPER_W = 1280;
   const PAPER_H = 720;
+  const card = () => os.cards.find((c) => c.id === cardId);
 
   const dpr = () => devicePixelRatio || 1;
   const setCtx = () => ctx.setTransform(dpr(), 0, 0, dpr(), 0, 0);
@@ -35,11 +45,11 @@ PalmApps.draw = function mountDraw(root) {
     if (vw < 1 || vh < 1) return 1;
     return Math.min(vw / logicalW, vh / logicalH);
   };
-  const isMaxed = () => os.cards.find((c) => c.id === "draw")?.state === "maximized";
+  const isMaxed = () => card()?.state === "maximized";
   const syncZoomUi = () => {
     const pct = Math.round(userZoom * 100);
-    bar.querySelector("#zoom").value = String(pct);
-    bar.querySelector("#zoomVal").textContent = `${pct}%`;
+    bar.querySelector(".draw-zoom").value = String(pct);
+    bar.querySelector(".draw-zoom-val").textContent = `${pct}%`;
   };
   const zoomToFill = () => {
     if (logicalW < 1 || logicalH < 1) return;
@@ -131,8 +141,7 @@ PalmApps.draw = function mountDraw(root) {
     }
     applyView();
   }).observe(viewport);
-  const cardEl = os.cards.find((c) => c.id === "draw")?.el;
-  cardEl?.addEventListener("transitionend", (e) => {
+  card()?.el.addEventListener("transitionend", (e) => {
     if (e.propertyName !== "width" && e.propertyName !== "transform") return;
     if (!isMaxed()) zoomToFill();
   });
@@ -167,7 +176,7 @@ PalmApps.draw = function mountDraw(root) {
   });
   const end = () => {
     drawing = false;
-    try { localStorage.setItem(STORE.drawing, canvas.toDataURL("image/png")); } catch {}
+    try { localStorage.setItem(storeKey, canvas.toDataURL("image/png")); } catch {}
   };
   canvas.addEventListener("pointerup", end);
   canvas.addEventListener("pointercancel", end);
@@ -176,31 +185,31 @@ PalmApps.draw = function mountDraw(root) {
     if (s) {
       erasing = false;
       color = s.dataset.c;
-      bar.querySelector("#eraser").classList.remove("on");
+      bar.querySelector(".draw-eraser").classList.remove("on");
       bar.querySelectorAll(".swatch").forEach((x) => x.classList.toggle("on", x === s));
     }
   });
-  bar.querySelector("#sz").oninput = (e) => size = Number(e.target.value);
-  bar.querySelector("#zoom").oninput = (e) => {
+  bar.querySelector(".draw-sz").oninput = (e) => size = Number(e.target.value);
+  bar.querySelector(".draw-zoom").oninput = (e) => {
     userZoom = Number(e.target.value) / 100;
-    bar.querySelector("#zoomVal").textContent = `${e.target.value}%`;
+    bar.querySelector(".draw-zoom-val").textContent = `${e.target.value}%`;
     applyView();
   };
-  bar.querySelector("#eraser").onclick = () => {
+  bar.querySelector(".draw-eraser").onclick = () => {
     erasing = true;
     bar.querySelectorAll(".swatch").forEach((x) => x.classList.remove("on"));
-    bar.querySelector("#eraser").classList.add("on");
+    bar.querySelector(".draw-eraser").classList.add("on");
   };
-  bar.querySelector("#clr").onclick = () => {
+  bar.querySelector(".draw-clr").onclick = () => {
     snap();
     setCtx();
     ctx.globalCompositeOperation = "source-over";
     ctx.clearRect(0, 0, logicalW, logicalH);
     end();
   };
-  bar.querySelector("#fs").onclick = () => {
+  bar.querySelector(".draw-fs").onclick = () => {
     const leaving = isMaxed();
-    toggleMaximize("draw");
+    toggleMaximize(cardId);
     if (leaving) {
       const fill = () => { if (!isMaxed()) zoomToFill(); };
       requestAnimationFrame(fill);
@@ -211,7 +220,7 @@ PalmApps.draw = function mountDraw(root) {
       requestAnimationFrame(applyView);
     }
   };
-  bar.querySelector("#undo").onclick = () => {
+  bar.querySelector(".draw-undo").onclick = () => {
     const url = stack.pop();
     if (!url) return;
     paintImage(url, end);

@@ -267,9 +267,9 @@ function renderDock() {
   updateDockOverflow();
 }
 
-function mountApp(id, root) {
-  const fn = PalmApps[id];
-  if (fn) fn(root);
+function mountApp(app, root, cardId) {
+  const fn = PalmApps[app];
+  if (fn) fn(root, cardId);
 }
 
 function visibleCards() {
@@ -288,16 +288,61 @@ function cardStep() {
   return Math.max(88, Math.min(stage.clientWidth * 0.14, 126));
 }
 
+const MULTI_APPS = { draw: 3 };
+
+function isMultiApp(app) {
+  return Object.prototype.hasOwnProperty.call(MULTI_APPS, app);
+}
+
+function cardApp(c) {
+  return c.app || c.id;
+}
+
+function appCount(app) {
+  return os.cards.filter((c) => cardApp(c) === app).length;
+}
+
+function lastCardIndex(app) {
+  for (let i = os.cards.length - 1; i >= 0; i--) {
+    if (cardApp(os.cards[i]) === app) return i;
+  }
+  return -1;
+}
+
+function focusCardAt(i) {
+  if (i < 0) return;
+  if (os.cards[i].state === "minimized") os.cards[i].state = "normal";
+  os.active = i;
+  syncWinButtons(os.cards[i]);
+  layout();
+}
+
+function sessionApp(c) {
+  if (!c || typeof c.id !== "string") return null;
+  if (c.app && APPS.some((a) => a.id === c.app)) return c.app;
+  if (APPS.some((a) => a.id === c.id)) return c.id;
+  const colon = c.id.indexOf(":");
+  if (colon > 0) {
+    const app = c.id.slice(0, colon);
+    if (isMultiApp(app)) return app;
+  }
+  return null;
+}
+
 function persistSession() {
   save(STORE.session, {
-    cards: os.cards.map((c) => ({ id: c.id, state: c.state })),
+    cards: os.cards.map((c) => ({
+      id: c.id,
+      app: cardApp(c),
+      state: c.state,
+      title: c.title
+    })),
     active: os.cards[os.active]?.id ?? null
   });
 }
 
 function restoreSession() {
   const session = load(STORE.session, null);
-  const known = new Set(APPS.map((a) => a.id));
   if (!session || !Array.isArray(session.cards)) {
     launch("photos");
     launch("calendar");
@@ -309,11 +354,15 @@ function restoreSession() {
   const cards = [];
   const seen = new Set();
   session.cards.forEach((c) => {
-    if (!c || !known.has(c.id) || seen.has(c.id)) return;
-    seen.add(c.id);
-    cards.push(c);
+    const app = sessionApp(c);
+    if (!app) return;
+    const id = isMultiApp(app) ? c.id : app;
+    if (seen.has(id)) return;
+    if (isMultiApp(app) && cards.filter((x) => x.app === app).length >= MULTI_APPS[app]) return;
+    seen.add(id);
+    cards.push({ ...c, app, id });
   });
-  cards.forEach((c) => launch(c.id));
+  cards.forEach((c) => launch(c.app, { id: c.id, title: c.title }));
   cards.forEach((c) => {
     const card = os.cards.find((x) => x.id === c.id);
     if (!card) return;
@@ -325,27 +374,49 @@ function restoreSession() {
   layout();
 }
 
-function launch(id) {
-  const i = os.cards.findIndex((c) => c.id === id);
-  if (i >= 0) {
-    if (os.cards[i].state === "minimized") os.cards[i].state = "normal";
-    os.active = i;
-    syncWinButtons(os.cards[i]);
-    layout();
+function nextCardTitle(app, restored) {
+  if (restored) return restored;
+  const meta = APPS.find((a) => a.id === app);
+  const name = meta?.name || app;
+  if (!isMultiApp(app)) return name;
+  const n = os.cards.filter((c) => cardApp(c) === app).length;
+  return n === 0 ? name : `${name} ${n + 1}`;
+}
+
+function launch(app, opts = {}) {
+  const multi = isMultiApp(app);
+  if (!multi) {
+    const i = os.cards.findIndex((c) => cardApp(c) === app);
+    if (i >= 0) {
+      focusCardAt(i);
+      return;
+    }
+  }
+  const id = opts.id || (multi ? `${app}:${uid()}` : app);
+  const existing = os.cards.findIndex((c) => c.id === id);
+  if (existing >= 0) {
+    focusCardAt(existing);
     return;
   }
-  const meta = APPS.find((a) => a.id === id);
+  if (multi && appCount(app) >= MULTI_APPS[app]) {
+    focusCardAt(lastCardIndex(app));
+    return;
+  }
+  const meta = APPS.find((a) => a.id === app);
+  if (!meta) return;
+  restoreMaximized();
+  const title = nextCardTitle(app, opts.title);
   const el = document.createElement("article");
   el.className = "card";
   el.innerHTML = `
     <div class="card-head">
-      <div class="mini">${ICONS[id]}</div>
-      <h2>${meta.name}</h2>
+      <div class="mini">${ICONS[app]}</div>
+      <h2>${esc(title)}</h2>
       <button class="close" data-close="${id}">×</button>
     </div>
     <div class="card-body" data-body="${id}"></div>`;
   document.getElementById("deck").appendChild(el);
-  const card = { id, el, state: "normal" };
+  const card = { id, app, el, state: "normal", title };
   os.cards.push(card);
   os.active = os.cards.length - 1;
   el.querySelector("[data-close]").addEventListener("click", (e) => {
@@ -353,7 +424,7 @@ function launch(id) {
     closeApp(id);
   });
   el.addEventListener("pointerdown", (e) => onCardPointer(e, id));
-  mountApp(id, el.querySelector("[data-body]"));
+  mountApp(app, el.querySelector("[data-body]"), id);
   syncWinButtons(card);
   layout();
 }
@@ -361,6 +432,12 @@ function launch(id) {
 function closeApp(id) {
   const i = os.cards.findIndex((c) => c.id === id);
   if (i < 0) return;
+  if (cardApp(os.cards[i]) === "draw") {
+    try { localStorage.removeItem(`${STORE.drawing}.${id}`); } catch {}
+    if (id === "draw") {
+      try { localStorage.removeItem(STORE.drawing); } catch {}
+    }
+  }
   os.cards[i].el.remove();
   os.cards.splice(i, 1);
   if (!os.cards.length) {
@@ -374,7 +451,7 @@ function closeApp(id) {
 }
 
 function syncWinButtons(card) {
-  const fsBtn = card.el.querySelector("#fs");
+  const fsBtn = card.el.querySelector(".draw-fs");
   if (!fsBtn) return;
   const maxed = card.state === "maximized";
   fsBtn.textContent = maxed ? "退出全屏" : "全屏";
@@ -494,10 +571,11 @@ function renderMinTray() {
   }
   const mins = os.cards.filter((c) => c.state === "minimized");
   tray.innerHTML = mins.map((c) => {
-    const meta = APPS.find((a) => a.id === c.id);
+    const app = cardApp(c);
+    const meta = APPS.find((a) => a.id === app);
     return `<button class="min-chip" data-restore="${c.id}">
-      <span class="mini">${ICONS[c.id]}</span>
-      <span>${meta.name}</span>
+      <span class="mini">${ICONS[app]}</span>
+      <span>${esc(c.title || meta?.name || app)}</span>
     </button>`;
   }).join("");
   tray.querySelectorAll("[data-restore]").forEach((btn) => {
@@ -572,7 +650,7 @@ function layout(extraX = 0, extraY = 0) {
 }
 
 function onCardPointer(e, id) {
-  if (e.target.closest("button, input, textarea, select, canvas, a, .lightbox, .draw-bar, .draw-viewport, .photo-del, .min-chip")) return;
+  if (e.target.closest("button, input, textarea, select, canvas, a, .lightbox, .draw-bar, .draw-viewport, .photo-del, .min-chip, .todo-ord")) return;
   const i = os.cards.findIndex((c) => c.id === id);
   const card = os.cards[i];
   if (!card || card.state === "maximized" || card.state === "minimized") return;
