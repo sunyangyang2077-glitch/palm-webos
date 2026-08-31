@@ -451,7 +451,7 @@ function closeApp(id) {
 }
 
 function syncWinButtons(card) {
-  const fsBtn = card.el.querySelector(".draw-fs");
+  const fsBtn = card.el.querySelector(".draw-fs, .games-fs");
   if (!fsBtn) return;
   const maxed = card.state === "maximized";
   fsBtn.textContent = maxed ? "退出全屏" : "全屏";
@@ -595,8 +595,8 @@ function layout(extraX = 0, extraY = 0) {
 
   const deck = document.getElementById("deck");
   const maxed = os.cards.find((c) => c.state === "maximized");
+  document.getElementById("os").classList.toggle("is-maxed", Boolean(maxed));
   if (maxed) {
-    if (maxed.el.parentElement !== document.body) document.body.appendChild(maxed.el);
     os.cards.forEach((c) => {
       if (c === maxed) {
         c.el.classList.add("active");
@@ -650,7 +650,7 @@ function layout(extraX = 0, extraY = 0) {
 }
 
 function onCardPointer(e, id) {
-  if (e.target.closest("button, input, textarea, select, canvas, a, .lightbox, .draw-bar, .draw-viewport, .photo-del, .min-chip, .todo-ord")) return;
+  if (e.target.closest("button, input, textarea, select, canvas, a, iframe, .lightbox, .draw-bar, .draw-viewport, .photo-del, .min-chip, .todo-ord, .games-grid, .games-frame")) return;
   const i = os.cards.findIndex((c) => c.id === id);
   const card = os.cards[i];
   if (!card || card.state === "maximized" || card.state === "minimized") return;

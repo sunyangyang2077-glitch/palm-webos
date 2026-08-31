@@ -219,6 +219,12 @@ button { cursor: pointer; border: none; background: none; color: inherit; }
   perspective: 1400px;
   overflow: hidden;
 }
+.os.is-maxed .stage {
+  z-index: 400;
+  perspective: none;
+  overflow: visible;
+}
+.os.is-maxed .deck { transform-style: flat; }
 .deck {
   position: absolute;
   inset: 0;
@@ -1046,3 +1052,86 @@ button { cursor: pointer; border: none; background: none; color: inherit; }
 .theme-card.on .theme-swatch { border-color: var(--accent); }
 .theme-card span { font-size: 12px; font-weight: 800; }
 .pin-row { display: flex; flex-direction: column; gap: 8px; margin-top: 8px; }
+
+.card-body:has(.games) {
+  overflow: hidden;
+  touch-action: none;
+}
+.games {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  min-height: 0;
+}
+.games-head {
+  padding: 14px 16px 6px;
+  font-size: 13px;
+  font-weight: 800;
+  color: var(--muted);
+}
+.games-grid {
+  display: grid;
+  grid-template-columns: repeat(3, 1fr);
+  gap: 12px 8px;
+  padding: 8px 14px 18px;
+  overflow: auto;
+  touch-action: pan-y;
+}
+.games-tile {
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  gap: 6px;
+  padding: 8px 4px;
+  border-radius: 14px;
+  min-width: 0;
+}
+.games-tile:hover { background: rgba(255,255,255,.45); }
+.games-tile svg {
+  width: 52px;
+  height: 52px;
+  display: block;
+  border-radius: 14px;
+  box-shadow: 0 6px 14px rgba(48, 32, 16, 0.18);
+}
+.games-tile span {
+  font-size: 12px;
+  font-weight: 700;
+  line-height: 1.2;
+  text-align: center;
+  color: var(--ink);
+  max-width: 100%;
+}
+.games-play { background: #0c0a0e; }
+.games-bar {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  padding: 8px 10px;
+  background: linear-gradient(180deg, #1c140f, #140e0b);
+  border-bottom: 1px solid rgba(90, 62, 38, 0.45);
+}
+.games-bar h3 {
+  flex: 1;
+  font-size: 13px;
+  font-weight: 800;
+  color: #e8d7b0;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+.games-bar .ghost {
+  background: rgba(255,255,255,.08);
+  color: #c4a06a;
+}
+.games-bar .ghost:hover { background: rgba(255,255,255,.14); }
+.games-frame {
+  flex: 1;
+  min-height: 0;
+  width: 100%;
+  border: 0;
+  background: #0c0a0e;
+}
+.card.maximized:has(.games-play) .card-head { display: none; }

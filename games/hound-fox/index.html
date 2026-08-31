@@ -1,0 +1,39 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+  <head>
+    <meta charset="UTF-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1, maximum-scale=1, viewport-fit=cover" />
+    <title>猎犬与狐狸</title>
+    <link rel="stylesheet" href="style.css" />
+  </head>
+  <body>
+    <div class="world">
+      <div class="void"></div>
+
+      <section class="table">
+        <div class="board-stack" id="stack">
+          <canvas id="art"></canvas>
+          <div class="inner-hits">
+            <div class="hitgrid" id="board"></div>
+          </div>
+        </div>
+      </section>
+
+      <p class="status" id="status">点选黄棋，拦住狐狸</p>
+
+      <div class="hud">
+        <button type="button" id="restartBtn">再来一局</button>
+        <details class="rules">
+          <summary>规则</summary>
+          <ul>
+            <li>你走黄色猎犬，电脑走黑色狐狸。</li>
+            <li>只能斜走一格，不跳不吃。</li>
+            <li>猎犬只能向右；狐狸四向皆可。</li>
+            <li>狐狸踏进左列王冠格则逃脱；被堵住则你赢。</li>
+          </ul>
+        </details>
+      </div>
+    </div>
+    <script src="game.js"></script>
+  </body>
+</html>
