@@ -3,14 +3,22 @@ const DOW = ["日", "一", "二", "三", "四", "五", "六"];
 const STORE = {
   notes: "palm.notes",
   todos: "palm.todos",
+  assets: "palm.assets",
+  books: "palm.books",
   events: "palm.events",
   drawing: "palm.drawing",
   watch: "palm.watch",
   city: "palm.city",
   photos: "palm.photos",
+  music: "palm.music",
+  videos: "palm.videos",
   session: "palm.session",
   theme: "palm.theme",
-  pin: "palm.pin"
+  pin: "palm.pin",
+  mode: "palm.mode",
+  modeActive: "palm.modeActive",
+  places: "palm.places",
+  mapHere: "palm.mapHere"
 };
 
 const THEMES = [
@@ -18,6 +26,13 @@ const THEMES = [
   { id: "ocean", name: "海湾" },
   { id: "forest", name: "竹影" },
   { id: "dusk", name: "暮紫" }
+];
+
+const MODES = [
+  { id: "life", name: "生活" },
+  { id: "work", name: "工作" },
+  { id: "study", name: "学习" },
+  { id: "travel", name: "旅行" }
 ];
 
 const PalmApps = {};

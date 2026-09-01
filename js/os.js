@@ -54,6 +54,86 @@ function applyTheme(id) {
   save(STORE.theme, ok);
 }
 
+function currentMode() {
+  const id = load(STORE.mode, "life");
+  return MODES.some((m) => m.id === id) ? id : "life";
+}
+
+function isAppVisible(app) {
+  if (app === "settings") return true;
+  const meta = APPS.find((a) => a.id === app);
+  if (!meta) return false;
+  return (meta.modes || ["life"]).includes(currentMode());
+}
+
+function dockApps() {
+  return APPS.filter((a) => isAppVisible(a.id));
+}
+
+function inMode(c) {
+  return isAppVisible(cardApp(c));
+}
+
+function rememberModeActive() {
+  const id = os.cards[os.active]?.id;
+  if (!id || !inMode(os.cards[os.active])) return;
+  const map = load(STORE.modeActive, {});
+  map[currentMode()] = id;
+  save(STORE.modeActive, map);
+}
+
+function restoreModeActive(preferred) {
+  const map = load(STORE.modeActive, {});
+  const want = [preferred, map[currentMode()]];
+  for (const id of want) {
+    const i = os.cards.findIndex((c) => c.id === id && inMode(c));
+    if (i >= 0) {
+      os.active = i;
+      return;
+    }
+  }
+  const vis = visibleCards();
+  if (vis.length) os.active = os.cards.indexOf(vis[0]);
+  else {
+    const i = os.cards.findIndex((c) => inMode(c));
+    if (i >= 0) os.active = i;
+  }
+}
+
+function applyMode(id) {
+  const ok = MODES.some((m) => m.id === id) ? id : "life";
+  rememberModeActive();
+  save(STORE.mode, ok);
+  paintStatusMode();
+  restoreModeActive();
+  paintDock();
+  updateDockOverflow();
+  layout();
+}
+
+function paintStatusMode() {
+  const el = document.getElementById("statusMode");
+  if (!el) return;
+  const meta = MODES.find((m) => m.id === currentMode());
+  el.textContent = meta ? meta.name : "生活";
+}
+
+function cycleMode() {
+  if (isLocked()) return;
+  const i = MODES.findIndex((m) => m.id === currentMode());
+  applyMode(MODES[(i + 1) % MODES.length].id);
+}
+
+function bindStatusMode() {
+  const el = document.getElementById("statusMode");
+  if (!el || el.dataset.bound) return;
+  el.dataset.bound = "1";
+  el.addEventListener("click", (e) => {
+    e.stopPropagation();
+    cycleMode();
+  });
+}
+
 let lockDigits = "";
 let lockSetup = "";
 let lockMode = "unlock";
@@ -189,7 +269,7 @@ function dockCapacity() {
   const cs = getComputedStyle(wrap);
   const inner = wrap.clientWidth - parseFloat(cs.paddingLeft) - parseFloat(cs.paddingRight);
   const avail = Math.max(0, inner - DOCK_PAD_X);
-  const n = APPS.length;
+  const n = dockApps().length;
   const allW = n * DOCK_BTN + Math.max(0, n - 1) * DOCK_GAP;
   if (allW <= avail) return { visible: n, launcher: false };
   let vis = 0;
@@ -225,13 +305,14 @@ function updateDockOverflow() {
   const launcherBtn = document.getElementById("launcherBtn");
   const grid = document.getElementById("launcherGrid");
   if (!dock || !launcherBtn) return;
+  const apps = dockApps();
   const { visible, launcher } = dockCapacity();
-  APPS.forEach((a, i) => {
+  apps.forEach((a, i) => {
     const btn = dock.querySelector(`[data-app="${a.id}"]`);
     if (btn) btn.hidden = launcher && i >= visible;
   });
   launcherBtn.hidden = !launcher;
-  const overflow = launcher ? APPS.slice(visible) : [];
+  const overflow = launcher ? apps.slice(visible) : [];
   grid.innerHTML = overflow.map((a) =>
     `<button class="launcher-item" data-app="${a.id}" title="${a.name}">${ICONS[a.id]}<span>${a.name}</span></button>`
   ).join("");
@@ -239,12 +320,18 @@ function updateDockOverflow() {
   document.getElementById("os").classList.toggle("launcher-visible", launcher);
 }
 
-function renderDock() {
+function paintDock() {
   const dock = document.getElementById("dock");
-  dock.innerHTML = APPS.map((a) =>
+  if (!dock) return;
+  dock.innerHTML = dockApps().map((a) =>
     `<button class="dock-btn" data-app="${a.id}" title="${a.name}">${ICONS[a.id]}</button>`
   ).join("") +
     `<button class="dock-btn" id="launcherBtn" title="应用" hidden>${ICONS.launcher}</button>`;
+}
+
+function renderDock() {
+  const dock = document.getElementById("dock");
+  paintDock();
   dock.addEventListener("click", (e) => {
     if (e.target.closest("#launcherBtn")) {
       toggleLauncher();
@@ -273,7 +360,7 @@ function mountApp(app, root, cardId) {
 }
 
 function visibleCards() {
-  return os.cards.filter((c) => c.state !== "minimized");
+  return os.cards.filter((c) => inMode(c) && c.state !== "minimized");
 }
 
 function wrapOffset(i, active, n) {
@@ -362,15 +449,14 @@ function restoreSession() {
     seen.add(id);
     cards.push({ ...c, app, id });
   });
-  cards.forEach((c) => launch(c.app, { id: c.id, title: c.title }));
+  cards.forEach((c) => launch(c.app, { id: c.id, title: c.title, restore: true }));
   cards.forEach((c) => {
     const card = os.cards.find((x) => x.id === c.id);
     if (!card) return;
     card.state = c.state === "maximized" || c.state === "minimized" ? c.state : "normal";
     syncWinButtons(card);
   });
-  const ai = os.cards.findIndex((c) => c.id === session.active);
-  os.active = ai >= 0 ? ai : Math.max(0, os.cards.length - 1);
+  restoreModeActive(session.active);
   layout();
 }
 
@@ -384,6 +470,7 @@ function nextCardTitle(app, restored) {
 }
 
 function launch(app, opts = {}) {
+  if (!opts.restore && !isAppVisible(app)) return;
   const multi = isMultiApp(app);
   if (!multi) {
     const i = os.cards.findIndex((c) => cardApp(c) === app);
@@ -404,7 +491,7 @@ function launch(app, opts = {}) {
   }
   const meta = APPS.find((a) => a.id === app);
   if (!meta) return;
-  restoreMaximized();
+  if (!opts.restore) restoreMaximized();
   const title = nextCardTitle(app, opts.title);
   const el = document.createElement("article");
   el.className = "card";
@@ -451,7 +538,7 @@ function closeApp(id) {
 }
 
 function syncWinButtons(card) {
-  const fsBtn = card.el.querySelector(".draw-fs, .games-fs");
+  const fsBtn = card.el.querySelector(".draw-fs, .games-fs, .video-fs");
   if (!fsBtn) return;
   const maxed = card.state === "maximized";
   fsBtn.textContent = maxed ? "退出全屏" : "全屏";
@@ -490,7 +577,7 @@ function restoreApp(id) {
 }
 
 function restoreMaximized() {
-  const maxed = os.cards.find((c) => c.state === "maximized");
+  const maxed = os.cards.find((c) => c.state === "maximized" && inMode(c));
   if (!maxed) return false;
   maxed.state = "normal";
   syncWinButtons(maxed);
@@ -552,7 +639,7 @@ function beginCardSelect(e, card) {
 function bindCardInteractions() {
   document.getElementById("stage").addEventListener("pointerdown", (e) => {
     if (e.target.closest(".close, .win-btn, .min-chip")) return;
-    if (os.cards.some((c) => c.state === "maximized")) return;
+    if (os.cards.some((c) => c.state === "maximized" && inMode(c))) return;
     const card = cardAt(e.clientX, e.clientY);
     if (!card || card === os.cards[os.active]) return;
     e.preventDefault();
@@ -569,7 +656,7 @@ function renderMinTray() {
     tray.className = "min-tray";
     document.getElementById("stage").appendChild(tray);
   }
-  const mins = os.cards.filter((c) => c.state === "minimized");
+  const mins = os.cards.filter((c) => c.state === "minimized" && inMode(c));
   tray.innerHTML = mins.map((c) => {
     const app = cardApp(c);
     const meta = APPS.find((a) => a.id === app);
@@ -585,19 +672,24 @@ function renderMinTray() {
 
 function layout(extraX = 0, extraY = 0) {
   updateDockOverflow();
-  document.getElementById("emptyHint").classList.toggle("show", os.cards.length === 0);
+  const here = os.cards.filter((c) => inMode(c));
+  document.getElementById("emptyHint").classList.toggle("show", here.length === 0);
   renderMinTray();
 
   os.cards.forEach((c) => {
-    c.el.classList.toggle("maximized", c.state === "maximized");
-    c.el.classList.toggle("minimized", c.state === "minimized");
+    const on = inMode(c);
+    c.el.hidden = !on;
+    c.el.classList.toggle("maximized", on && c.state === "maximized");
+    c.el.classList.toggle("minimized", on && c.state === "minimized");
+    if (!on) c.el.classList.remove("active");
   });
 
   const deck = document.getElementById("deck");
-  const maxed = os.cards.find((c) => c.state === "maximized");
+  const maxed = os.cards.find((c) => c.state === "maximized" && inMode(c));
   document.getElementById("os").classList.toggle("is-maxed", Boolean(maxed));
   if (maxed) {
     os.cards.forEach((c) => {
+      if (!inMode(c)) return;
       if (c === maxed) {
         c.el.classList.add("active");
         c.el.style.opacity = "1";
@@ -650,10 +742,10 @@ function layout(extraX = 0, extraY = 0) {
 }
 
 function onCardPointer(e, id) {
-  if (e.target.closest("button, input, textarea, select, canvas, a, iframe, .lightbox, .draw-bar, .draw-viewport, .photo-del, .min-chip, .todo-ord, .games-grid, .games-frame")) return;
+  if (e.target.closest("button, input, textarea, select, canvas, a, iframe, audio, video, .lightbox, .draw-bar, .draw-viewport, .photo-del, .min-chip, .todo-ord, .games-grid, .games-frame, .music-now, .video-stage, .media-row, .video-tile, .video-grid, .asset-cats, .asset-grid, .asset-hero, .book-cats, .book-grid, .book-hero, .maps-frame, .map-cities")) return;
   const i = os.cards.findIndex((c) => c.id === id);
   const card = os.cards[i];
-  if (!card || card.state === "maximized" || card.state === "minimized") return;
+  if (!card || !inMode(card) || card.state === "maximized" || card.state === "minimized") return;
 
   if (i !== os.active) {
     window.addEventListener("pointerup", () => {
