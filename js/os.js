@@ -286,24 +286,47 @@ function closeLauncher() {
   const panel = document.getElementById("launcher");
   if (!panel || panel.hidden) return false;
   panel.hidden = true;
+  delete panel.dataset.mode;
   document.querySelector(".dock-wrap").classList.remove("launcher-open");
   return true;
 }
 
-function toggleLauncher() {
+function fillLauncher() {
   const panel = document.getElementById("launcher");
-  if (!panel.hidden) {
+  const grid = document.getElementById("launcherGrid");
+  if (!panel || !grid) return;
+  const apps = dockApps();
+  const { visible, launcher } = dockCapacity();
+  const all = panel.dataset.mode === "all";
+  const list = all ? apps : (launcher ? apps.slice(visible) : []);
+  const head = panel.querySelector(".launcher-head");
+  if (head) head.textContent = all ? "打开应用" : "应用";
+  grid.innerHTML = list.map((a) =>
+    `<button class="launcher-item" data-app="${a.id}" title="${a.name}">${ICONS[a.id]}<span>${a.name}</span></button>`
+  ).join("");
+}
+
+function openLauncher(mode = "overflow") {
+  const panel = document.getElementById("launcher");
+  if (!panel) return;
+  panel.hidden = false;
+  panel.dataset.mode = mode;
+  document.querySelector(".dock-wrap").classList.add("launcher-open");
+  fillLauncher();
+}
+
+function toggleLauncher(mode = "overflow") {
+  const panel = document.getElementById("launcher");
+  if (!panel.hidden && panel.dataset.mode === mode) {
     closeLauncher();
     return;
   }
-  panel.hidden = false;
-  document.querySelector(".dock-wrap").classList.add("launcher-open");
+  openLauncher(mode);
 }
 
 function updateDockOverflow() {
   const dock = document.getElementById("dock");
   const launcherBtn = document.getElementById("launcherBtn");
-  const grid = document.getElementById("launcherGrid");
   if (!dock || !launcherBtn) return;
   const apps = dockApps();
   const { visible, launcher } = dockCapacity();
@@ -312,11 +335,9 @@ function updateDockOverflow() {
     if (btn) btn.hidden = launcher && i >= visible;
   });
   launcherBtn.hidden = !launcher;
-  const overflow = launcher ? apps.slice(visible) : [];
-  grid.innerHTML = overflow.map((a) =>
-    `<button class="launcher-item" data-app="${a.id}" title="${a.name}">${ICONS[a.id]}<span>${a.name}</span></button>`
-  ).join("");
-  if (!launcher) closeLauncher();
+  const panel = document.getElementById("launcher");
+  if (panel && !panel.hidden) fillLauncher();
+  else if (!launcher) closeLauncher();
   document.getElementById("os").classList.toggle("launcher-visible", launcher);
 }
 
@@ -334,7 +355,7 @@ function renderDock() {
   paintDock();
   dock.addEventListener("click", (e) => {
     if (e.target.closest("#launcherBtn")) {
-      toggleLauncher();
+      toggleLauncher("overflow");
       return;
     }
     const btn = e.target.closest("[data-app]");
@@ -347,9 +368,16 @@ function renderDock() {
     closeLauncher();
   });
   document.addEventListener("pointerdown", (e) => {
-    if (e.target.closest("#launcher, #launcherBtn")) return;
+    if (e.target.closest("#launcher, #launcherBtn, #stageAdd")) return;
     closeLauncher();
   });
+  const add = document.getElementById("stageAdd");
+  if (add) {
+    add.addEventListener("click", (e) => {
+      e.stopPropagation();
+      toggleLauncher("all");
+    });
+  }
   new ResizeObserver(() => updateDockOverflow()).observe(document.querySelector(".dock-wrap"));
   updateDockOverflow();
 }
@@ -363,16 +391,19 @@ function visibleCards() {
   return os.cards.filter((c) => inMode(c) && c.state !== "minimized");
 }
 
-function wrapOffset(i, active, n) {
-  if (n <= 1) return 0;
-  let d = ((i - active) % n + n) % n;
-  if (d > Math.floor(n / 2)) d -= n;
-  return d;
+function bumpCard(i) {
+  if (i < 0 || i >= os.cards.length) return;
+  const [card] = os.cards.splice(i, 1);
+  os.cards.push(card);
+  os.active = os.cards.length - 1;
 }
 
-function cardStep() {
-  const stage = document.getElementById("stage");
-  return Math.max(88, Math.min(stage.clientWidth * 0.14, 126));
+function focusCardAt(i) {
+  if (i < 0) return;
+  if (os.cards[i].state === "minimized") os.cards[i].state = "normal";
+  bumpCard(i);
+  syncWinButtons(os.cards[os.active]);
+  layout();
 }
 
 const MULTI_APPS = { draw: 3 };
@@ -394,14 +425,6 @@ function lastCardIndex(app) {
     if (cardApp(os.cards[i]) === app) return i;
   }
   return -1;
-}
-
-function focusCardAt(i) {
-  if (i < 0) return;
-  if (os.cards[i].state === "minimized") os.cards[i].state = "normal";
-  os.active = i;
-  syncWinButtons(os.cards[i]);
-  layout();
 }
 
 function sessionApp(c) {
@@ -497,6 +520,7 @@ function launch(app, opts = {}) {
   el.className = "card";
   el.innerHTML = `
     <div class="card-head">
+      <span class="card-grip" aria-hidden="true"></span>
       <div class="mini">${ICONS[app]}</div>
       <h2>${esc(title)}</h2>
       <button class="close" data-close="${id}">×</button>
@@ -593,16 +617,13 @@ function focusBy(delta) {
   let idx = vis2.findIndex((c) => c === os.cards[os.active]);
   if (idx < 0) idx = 0;
   idx = (idx + delta + vis2.length) % vis2.length;
-  os.active = os.cards.indexOf(vis2[idx]);
-  layout();
+  focusCardAt(os.cards.indexOf(vis2[idx]));
 }
 
 function focusCard(card) {
   const i = os.cards.indexOf(card);
-  if (i < 0 || card.state === "minimized") return;
-  if (os.active === i && card.state !== "minimized") return;
-  os.active = i;
-  layout();
+  if (i < 0) return;
+  focusCardAt(i);
 }
 
 function cardAt(x, y) {
@@ -621,16 +642,10 @@ function beginCardSelect(e, card) {
   const move = (ev) => {
     if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > 6) moved = true;
   };
-  const up = (ev) => {
+  const up = () => {
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", up);
-    const dx = ev.clientX - startX;
-    if (!moved) {
-      focusCard(card);
-      return;
-    }
-    if (dx < -48) focusBy(1);
-    else if (dx > 48) focusBy(-1);
+    if (!moved) focusCard(card);
   };
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", up);
@@ -670,7 +685,29 @@ function renderMinTray() {
   });
 }
 
-function layout(extraX = 0, extraY = 0) {
+function stageMetrics() {
+  const stage = document.getElementById("stage");
+  const rail = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--stage-rail")) || 128;
+  const w = stage.clientWidth;
+  const h = stage.clientHeight;
+  const thumbW = Math.min(122, Math.max(96, rail - 10));
+  const availW = Math.max(220, w - rail - 24);
+  const availH = Math.max(300, h - 28);
+  const mainW = Math.min(400, Math.max(350, Math.min(availW, 400)));
+  const mainH = Math.min(availH, 620);
+  const mainLeft = rail + Math.max(12, Math.round((availW - mainW) * 0.55));
+  const mainPad = Math.max(12, Math.round((h - mainH) / 2));
+  const scale = thumbW / mainW;
+  const tilt = 22;
+  const thumbH = mainH * scale;
+  const plusH = 70;
+  const topPad = 18;
+  const gap = 18;
+  const fit = Math.max(1, Math.min(4, Math.floor((h - topPad - plusH) / Math.max(thumbH + gap, 1))));
+  return { rail, thumbW, thumbH, scale, tilt, mainLeft, mainPad, mainW, mainH, topPad, gap, fit };
+}
+
+function layout() {
   updateDockOverflow();
   const here = os.cards.filter((c) => inMode(c));
   document.getElementById("emptyHint").classList.toggle("show", here.length === 0);
@@ -681,7 +718,9 @@ function layout(extraX = 0, extraY = 0) {
     c.el.hidden = !on;
     c.el.classList.toggle("maximized", on && c.state === "maximized");
     c.el.classList.toggle("minimized", on && c.state === "minimized");
-    if (!on) c.el.classList.remove("active");
+    if (!on) {
+      c.el.classList.remove("active", "is-thumb");
+    }
   });
 
   const deck = document.getElementById("deck");
@@ -690,6 +729,7 @@ function layout(extraX = 0, extraY = 0) {
   if (maxed) {
     os.cards.forEach((c) => {
       if (!inMode(c)) return;
+      c.el.classList.remove("is-thumb");
       if (c === maxed) {
         c.el.classList.add("active");
         c.el.style.opacity = "1";
@@ -715,75 +755,84 @@ function layout(extraX = 0, extraY = 0) {
   });
 
   const vis = visibleCards();
-  let activeVis = vis.findIndex((c) => c === os.cards[os.active]);
-  if (activeVis < 0 && vis.length) {
-    activeVis = 0;
+  let active = os.cards[os.active];
+  if (!vis.includes(active) && vis.length) {
     os.active = os.cards.indexOf(vis[0]);
+    active = vis[0];
   }
-  const step = cardStep();
 
-  vis.forEach((c, i) => {
-    const offset = wrapOffset(i, activeVis, vis.length);
-    const abs = Math.abs(offset);
-    c.el.classList.toggle("active", offset === 0);
-    c.el.style.zIndex = String(100 - abs);
-    c.el.style.opacity = abs > 3 ? "0" : "1";
-    c.el.style.pointerEvents = abs > 3 ? "none" : "auto";
-    const x = offset * step + extraX;
-    const z = -abs * 56;
-    const s = offset === 0 ? 1 : Math.max(0.78, 1 - abs * 0.1);
-    c.el.style.left = "50%";
-    c.el.style.top = "50%";
+  const m = stageMetrics();
+  const others = vis.filter((c) => c !== active).reverse();
+  const shown = others.slice(0, m.fit);
+  const hidden = others.slice(m.fit);
+  const thumbX = Math.round((m.rail - m.thumbW) / 2);
+
+  vis.forEach((c) => {
+    c.el.style.width = `${m.mainW}px`;
+    c.el.style.height = `${m.mainH}px`;
     c.el.style.right = "";
     c.el.style.bottom = "";
-    c.el.style.transform = `translate(-50%,-50%) translateX(${x}px) translateY(${extraY}px) translateZ(${z}px) scale(${s})`;
   });
+
+  if (active) {
+    active.el.classList.add("active");
+    active.el.classList.remove("is-thumb");
+    active.el.style.opacity = "1";
+    active.el.style.pointerEvents = "auto";
+    active.el.style.zIndex = "20";
+    active.el.style.left = `${m.mainLeft}px`;
+    active.el.style.top = `${m.mainPad}px`;
+    active.el.style.transform = "none";
+  }
+
+  shown.forEach((c, i) => {
+    c.el.classList.remove("active");
+    c.el.classList.add("is-thumb");
+    c.el.style.opacity = "1";
+    c.el.style.pointerEvents = "auto";
+    c.el.style.zIndex = String(12 - i);
+    c.el.style.left = `${thumbX}px`;
+    c.el.style.top = `${m.topPad + i * (m.thumbH + m.gap)}px`;
+    c.el.style.transform = `translateZ(${-12 - i * 8}px) rotateY(${m.tilt}deg) scale(${m.scale})`;
+  });
+
+  hidden.forEach((c) => {
+    c.el.classList.remove("active", "is-thumb");
+    c.el.style.opacity = "0";
+    c.el.style.pointerEvents = "none";
+    c.el.style.zIndex = "1";
+    c.el.style.left = `${thumbX}px`;
+    c.el.style.top = `${m.topPad}px`;
+    c.el.style.transform = `translateZ(-36px) rotateY(${m.tilt}deg) scale(${m.scale})`;
+  });
+
+  const add = document.getElementById("stageAdd");
+  if (add) {
+    add.style.top = `${m.topPad + shown.length * (m.thumbH + m.gap)}px`;
+  }
+
   persistSession();
 }
 
 function onCardPointer(e, id) {
-  if (e.target.closest("button, input, textarea, select, canvas, a, iframe, audio, video, .lightbox, .draw-bar, .draw-viewport, .photo-del, .min-chip, .todo-ord, .games-grid, .games-frame, .music-now, .video-stage, .media-row, .video-tile, .video-grid, .asset-cats, .asset-grid, .asset-hero, .book-cats, .book-grid, .book-hero, .maps-view, .map-hud, .map-dock, .map-cities, .health-cal, .health-plot, .reading-cal, .mind-board")) return;
+  if (e.target.closest("button, input, textarea, select, canvas, a, iframe, audio, video, .lightbox, .draw-bar, .draw-viewport, .photo-del, .min-chip, .todo-ord, .games-grid, .games-frame, .music-now, .video-stage, .media-row, .video-tile, .video-grid, .asset-cats, .asset-grid, .asset-hero, .book-cats, .book-grid, .book-hero, .maps-view, .map-hud, .map-dock, .map-cities, .health-cal, .health-plot, .reading-cal, .mind-board, .cy-list, .cy-detail")) return;
   const i = os.cards.findIndex((c) => c.id === id);
   const card = os.cards[i];
   if (!card || !inMode(card) || card.state === "maximized" || card.state === "minimized") return;
-
-  if (i !== os.active) {
-    window.addEventListener("pointerup", () => {
-      os.active = i;
-      layout();
-    }, { once: true });
-    return;
-  }
+  if (i !== os.active) return;
 
   const startX = e.clientX, startY = e.clientY;
   let moved = false;
-  const vis = visibleCards();
-  const activeVis = vis.findIndex((c) => c === card);
-  const step = cardStep();
-
   const move = (ev) => {
-    const dx = ev.clientX - startX, dy = ev.clientY - startY;
-    if (Math.hypot(dx, dy) > 8) moved = true;
-    if (!moved) return;
-    card.el.classList.add("dragging");
-    vis.forEach((c) => c.el.classList.add("dragging"));
-    vis.forEach((c, idx) => {
-      const offset = wrapOffset(idx, activeVis, vis.length);
-      const abs = Math.abs(offset);
-      const x = offset * step + dx * 0.7;
-      const s = offset === 0 ? 1 : Math.max(0.78, 1 - abs * 0.1);
-      c.el.style.transform = `translate(-50%,-50%) translateX(${x}px) scale(${s})`;
-    });
+    if (Math.hypot(ev.clientX - startX, ev.clientY - startY) > 8) moved = true;
   };
   const up = (ev) => {
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", up);
-    vis.forEach((c) => c.el.classList.remove("dragging"));
     const dx = ev.clientX - startX;
     if (!moved) return;
     if (dx < -50) focusBy(1);
     else if (dx > 50) focusBy(-1);
-    else layout();
   };
   window.addEventListener("pointermove", move);
   window.addEventListener("pointerup", up);

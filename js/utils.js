@@ -20,7 +20,8 @@ const STORE = {
   places: "palm.places",
   mapHere: "palm.mapHere",
   health: "palm.health",
-  reading: "palm.reading"
+  reading: "palm.reading",
+  chengyu: "palm.chengyu"
 };
 
 const THEMES = [
