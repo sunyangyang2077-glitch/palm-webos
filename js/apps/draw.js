@@ -15,13 +15,17 @@ PalmApps.draw = function mountDraw(root, cardId) {
     `<span class="zoom-label">缩放</span>` +
     `<input type="range" min="50" max="400" value="100" class="draw-zoom" />` +
     `<span class="zoom-label draw-zoom-val">100%</span>` +
-    `<button class="ghost draw-fs">全屏</button>`;
+    `<button class="ghost draw-fs">全屏</button>` +
+    `<span class="draw-ratio-label">画布</span>` +
+    `<button type="button" class="ghost draw-ratio on" data-ratio="16:9">16:9</button>` +
+    `<button type="button" class="ghost draw-ratio" data-ratio="9:16">9:16</button>`;
   const viewport = root.querySelector(".draw-viewport");
   const canvas = root.querySelector("canvas");
   const ctx = canvas.getContext("2d");
   let color = "#3a3128", size = 5, drawing = false, last = null, stack = [];
   let ready = false, userZoom = 1, logicalW = 0, logicalH = 0, erasing = false;
   const storeKey = `${STORE.drawing}.${cardId}`;
+  const ratioKey = `${STORE.drawing}.ratio.${cardId}`;
   const loadSaved = () => {
     try {
       const own = localStorage.getItem(storeKey);
@@ -30,9 +34,16 @@ PalmApps.draw = function mountDraw(root, cardId) {
     } catch {}
     return "";
   };
+  const loadRatio = () => {
+    try {
+      const v = localStorage.getItem(ratioKey);
+      if (v === "9:16" || v === "16:9") return v;
+    } catch {}
+    return "";
+  };
   const saved = loadSaved();
-  const PAPER_W = 1280;
-  const PAPER_H = 720;
+  let ratio = loadRatio() || "16:9";
+  const paperSize = (r) => (r === "9:16" ? { w: 720, h: 1280 } : { w: 1280, h: 720 });
   const card = () => os.cards.find((c) => c.id === cardId);
 
   const dpr = () => devicePixelRatio || 1;
@@ -101,11 +112,12 @@ PalmApps.draw = function mountDraw(root, cardId) {
     const h = dh * s;
     ctx.drawImage(img, (logicalW - w) / 2, (logicalH - h) / 2, w, h);
   };
-  const bootEmpty = () => {
-    if (ready) return;
-    if (viewport.clientWidth < 8 || viewport.clientHeight < 8) return;
-    allocPaper(PAPER_W, PAPER_H);
-    ready = true;
+  const syncRatioUi = () => {
+    bar.querySelectorAll(".draw-ratio").forEach((b) => {
+      b.classList.toggle("on", b.dataset.ratio === ratio);
+    });
+  };
+  const fitAfterSize = () => {
     if (isMaxed()) {
       userZoom = 1;
       syncZoomUi();
@@ -114,24 +126,69 @@ PalmApps.draw = function mountDraw(root, cardId) {
       zoomToFill();
     }
   };
+  const persistRatio = () => {
+    try { localStorage.setItem(ratioKey, ratio); } catch {}
+  };
+  const setRatio = (next) => {
+    if (next !== "16:9" && next !== "9:16") return;
+    if (next === ratio && ready) return;
+    ratio = next;
+    persistRatio();
+    syncRatioUi();
+    const { w, h } = paperSize(ratio);
+    if (!ready) {
+      if (viewport.clientWidth >= 8 && viewport.clientHeight >= 8) {
+        allocPaper(w, h);
+        ready = true;
+        fitAfterSize();
+      }
+      return;
+    }
+    const src = canvas.toDataURL("image/png");
+    const prevW = logicalW;
+    const prevH = logicalH;
+    const img = new Image();
+    img.onload = () => {
+      allocPaper(w, h);
+      setCtx();
+      ctx.globalCompositeOperation = "source-over";
+      ctx.clearRect(0, 0, logicalW, logicalH);
+      ctx.drawImage(img, (logicalW - prevW) / 2, (logicalH - prevH) / 2, prevW, prevH);
+      stack = [];
+      end();
+      fitAfterSize();
+    };
+    img.src = src;
+  };
+  const bootEmpty = () => {
+    if (ready) return;
+    if (viewport.clientWidth < 8 || viewport.clientHeight < 8) return;
+    const { w, h } = paperSize(ratio);
+    allocPaper(w, h);
+    ready = true;
+    persistRatio();
+    syncRatioUi();
+    fitAfterSize();
+  };
   const bootSaved = (src) => {
     const img = new Image();
     img.onload = () => {
-      allocPaper(PAPER_W, PAPER_H);
+      if (!loadRatio()) {
+        ratio = img.naturalHeight > img.naturalWidth ? "9:16" : "16:9";
+        persistRatio();
+      }
+      const { w, h } = paperSize(ratio);
+      allocPaper(w, h);
       paintSaved(img);
       ready = true;
-      if (isMaxed()) {
-        userZoom = 1;
-        syncZoomUi();
-        applyView();
-      } else {
-        zoomToFill();
-      }
+      syncRatioUi();
+      fitAfterSize();
     };
     img.onerror = bootEmpty;
     img.src = src;
   };
 
+  syncRatioUi();
   if (saved) bootSaved(saved);
   else requestAnimationFrame(bootEmpty);
   new ResizeObserver(() => {
@@ -225,4 +282,7 @@ PalmApps.draw = function mountDraw(root, cardId) {
     if (!url) return;
     paintImage(url, end);
   };
+  bar.querySelectorAll(".draw-ratio").forEach((b) => {
+    b.onclick = () => setRatio(b.dataset.ratio);
+  });
 };

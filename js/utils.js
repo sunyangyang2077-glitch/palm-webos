@@ -18,7 +18,9 @@ const STORE = {
   mode: "palm.mode",
   modeActive: "palm.modeActive",
   places: "palm.places",
-  mapHere: "palm.mapHere"
+  mapHere: "palm.mapHere",
+  health: "palm.health",
+  reading: "palm.reading"
 };
 
 const THEMES = [

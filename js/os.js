@@ -538,7 +538,7 @@ function closeApp(id) {
 }
 
 function syncWinButtons(card) {
-  const fsBtn = card.el.querySelector(".draw-fs, .games-fs, .video-fs");
+  const fsBtn = card.el.querySelector(".draw-fs, .games-fs, .video-fs, .maps-fs");
   if (!fsBtn) return;
   const maxed = card.state === "maximized";
   fsBtn.textContent = maxed ? "退出全屏" : "全屏";
@@ -742,7 +742,7 @@ function layout(extraX = 0, extraY = 0) {
 }
 
 function onCardPointer(e, id) {
-  if (e.target.closest("button, input, textarea, select, canvas, a, iframe, audio, video, .lightbox, .draw-bar, .draw-viewport, .photo-del, .min-chip, .todo-ord, .games-grid, .games-frame, .music-now, .video-stage, .media-row, .video-tile, .video-grid, .asset-cats, .asset-grid, .asset-hero, .book-cats, .book-grid, .book-hero, .maps-frame, .map-cities")) return;
+  if (e.target.closest("button, input, textarea, select, canvas, a, iframe, audio, video, .lightbox, .draw-bar, .draw-viewport, .photo-del, .min-chip, .todo-ord, .games-grid, .games-frame, .music-now, .video-stage, .media-row, .video-tile, .video-grid, .asset-cats, .asset-grid, .asset-hero, .book-cats, .book-grid, .book-hero, .maps-view, .map-hud, .map-dock, .map-cities, .health-cal, .health-plot, .reading-cal, .mind-board")) return;
   const i = os.cards.findIndex((c) => c.id === id);
   const card = os.cards[i];
   if (!card || !inMode(card) || card.state === "maximized" || card.state === "minimized") return;
@@ -772,16 +772,15 @@ function onCardPointer(e, id) {
       const abs = Math.abs(offset);
       const x = offset * step + dx * 0.7;
       const s = offset === 0 ? 1 : Math.max(0.78, 1 - abs * 0.1);
-      c.el.style.transform = `translate(-50%,-50%) translateX(${x}px) translateY(${Math.min(0, dy)}px) scale(${s})`;
+      c.el.style.transform = `translate(-50%,-50%) translateX(${x}px) scale(${s})`;
     });
   };
   const up = (ev) => {
     window.removeEventListener("pointermove", move);
     window.removeEventListener("pointerup", up);
     vis.forEach((c) => c.el.classList.remove("dragging"));
-    const dx = ev.clientX - startX, dy = ev.clientY - startY;
+    const dx = ev.clientX - startX;
     if (!moved) return;
-    if (dy < -90) { closeApp(id); return; }
     if (dx < -50) focusBy(1);
     else if (dx > 50) focusBy(-1);
     else layout();
