@@ -134,6 +134,50 @@ function bindStatusMode() {
   });
 }
 
+const LAYOUTS = [
+  { id: "stage", name: "台前调度" },
+  { id: "cards", name: "卡片式" }
+];
+
+function currentLayout() {
+  const id = load(STORE.layout, "stage");
+  return LAYOUTS.some((l) => l.id === id) ? id : "stage";
+}
+
+function paintStatusLayout() {
+  const el = document.getElementById("statusLayout");
+  if (!el) return;
+  const stage = currentLayout() === "stage";
+  el.title = stage ? "切换为卡片式" : "切换为台前调度";
+  el.setAttribute("aria-label", el.title);
+  el.dataset.layout = currentLayout();
+}
+
+function applyLayout(id, opts = {}) {
+  const ok = LAYOUTS.some((l) => l.id === id) ? id : "stage";
+  save(STORE.layout, ok);
+  const root = document.getElementById("os");
+  root.classList.toggle("is-stage", ok === "stage");
+  root.classList.toggle("is-cards", ok === "cards");
+  paintStatusLayout();
+  if (!opts.skipLayout) layout();
+}
+
+function toggleLayout() {
+  if (isLocked()) return;
+  applyLayout(currentLayout() === "stage" ? "cards" : "stage");
+}
+
+function bindStatusLayout() {
+  const el = document.getElementById("statusLayout");
+  if (!el || el.dataset.bound) return;
+  el.dataset.bound = "1";
+  el.addEventListener("click", (e) => {
+    e.stopPropagation();
+    toggleLayout();
+  });
+}
+
 let lockDigits = "";
 let lockSetup = "";
 let lockMode = "unlock";
@@ -401,7 +445,8 @@ function bumpCard(i) {
 function focusCardAt(i) {
   if (i < 0) return;
   if (os.cards[i].state === "minimized") os.cards[i].state = "normal";
-  bumpCard(i);
+  if (currentLayout() === "stage") bumpCard(i);
+  else os.active = i;
   syncWinButtons(os.cards[os.active]);
   layout();
 }
@@ -685,23 +730,40 @@ function renderMinTray() {
   });
 }
 
+function wrapOffset(i, active, n) {
+  if (n <= 1) return 0;
+  let d = ((i - active) % n + n) % n;
+  if (d > Math.floor(n / 2)) d -= n;
+  return d;
+}
+
+function appWidth() {
+  const stage = document.getElementById("stage");
+  const w = stage ? stage.clientWidth : window.innerWidth;
+  return Math.round(Math.max(350, Math.min(400, w * 0.4)));
+}
+
+function cardStep() {
+  const stage = document.getElementById("stage");
+  return Math.max(88, Math.min(stage.clientWidth * 0.14, 126));
+}
+
 function stageMetrics() {
   const stage = document.getElementById("stage");
   const rail = parseFloat(getComputedStyle(document.documentElement).getPropertyValue("--stage-rail")) || 128;
   const w = stage.clientWidth;
   const h = stage.clientHeight;
-  const thumbW = Math.min(122, Math.max(96, rail - 10));
-  const availW = Math.max(220, w - rail - 24);
+  const thumbW = Math.min(122, Math.max(96, rail - 10)) - 5;
   const availH = Math.max(300, h - 28);
-  const mainW = Math.min(400, Math.max(350, Math.min(availW, 400)));
+  const mainW = appWidth();
   const mainH = Math.min(availH, 620);
-  const mainLeft = rail + Math.max(12, Math.round((availW - mainW) * 0.55));
+  const mainLeft = Math.max(rail + 12, Math.round((w - mainW) / 2));
   const mainPad = Math.max(12, Math.round((h - mainH) / 2));
   const scale = thumbW / mainW;
-  const tilt = 22;
+  const tilt = 44.5;
   const thumbH = mainH * scale;
   const plusH = 70;
-  const topPad = 18;
+  const topPad = 8;
   const gap = 18;
   const fit = Math.max(1, Math.min(4, Math.floor((h - topPad - plusH) / Math.max(thumbH + gap, 1))));
   return { rail, thumbW, thumbH, scale, tilt, mainLeft, mainPad, mainW, mainH, topPad, gap, fit };
@@ -755,6 +817,44 @@ function layout() {
   });
 
   const vis = visibleCards();
+  if (currentLayout() === "cards") {
+    layoutCards(vis);
+    persistSession();
+    return;
+  }
+  layoutStage(vis);
+  persistSession();
+}
+
+function layoutCards(vis, extraX = 0, extraY = 0) {
+  let activeVis = vis.findIndex((c) => c === os.cards[os.active]);
+  if (activeVis < 0 && vis.length) {
+    activeVis = 0;
+    os.active = os.cards.indexOf(vis[0]);
+  }
+  const step = cardStep();
+  vis.forEach((c, i) => {
+    const offset = wrapOffset(i, activeVis, vis.length);
+    const abs = Math.abs(offset);
+    c.el.classList.toggle("active", offset === 0);
+    c.el.classList.remove("is-thumb");
+    c.el.style.width = `${appWidth()}px`;
+    c.el.style.height = "";
+    c.el.style.zIndex = String(100 - abs);
+    c.el.style.opacity = abs > 3 ? "0" : "1";
+    c.el.style.pointerEvents = abs > 3 ? "none" : "auto";
+    const x = offset * step + extraX;
+    const z = -abs * 56;
+    const s = offset === 0 ? 1 : Math.max(0.78, 1 - abs * 0.1);
+    c.el.style.left = "50%";
+    c.el.style.top = "50%";
+    c.el.style.right = "";
+    c.el.style.bottom = "";
+    c.el.style.transform = `translate(-50%,-50%) translateX(${x}px) translateY(${extraY}px) translateZ(${z}px) scale(${s})`;
+  });
+}
+
+function layoutStage(vis) {
   let active = os.cards[os.active];
   if (!vis.includes(active) && vis.length) {
     os.active = os.cards.indexOf(vis[0]);
@@ -765,7 +865,9 @@ function layout() {
   const others = vis.filter((c) => c !== active).reverse();
   const shown = others.slice(0, m.fit);
   const hidden = others.slice(m.fit);
-  const thumbX = Math.round((m.rail - m.thumbW) / 2);
+  const visualW = Math.round(m.thumbW * Math.cos((m.tilt * Math.PI) / 180));
+  const thumbX = Math.round((m.rail - visualW) / 2);
+  const thumbXf = `perspective(900px) rotateY(${m.tilt}deg) scale(${m.scale})`;
 
   vis.forEach((c) => {
     c.el.style.width = `${m.mainW}px`;
@@ -793,7 +895,7 @@ function layout() {
     c.el.style.zIndex = String(12 - i);
     c.el.style.left = `${thumbX}px`;
     c.el.style.top = `${m.topPad + i * (m.thumbH + m.gap)}px`;
-    c.el.style.transform = `translateZ(${-12 - i * 8}px) rotateY(${m.tilt}deg) scale(${m.scale})`;
+    c.el.style.transform = thumbXf;
   });
 
   hidden.forEach((c) => {
@@ -803,15 +905,16 @@ function layout() {
     c.el.style.zIndex = "1";
     c.el.style.left = `${thumbX}px`;
     c.el.style.top = `${m.topPad}px`;
-    c.el.style.transform = `translateZ(-36px) rotateY(${m.tilt}deg) scale(${m.scale})`;
+    c.el.style.transform = thumbXf;
   });
 
   const add = document.getElementById("stageAdd");
   if (add) {
     add.style.top = `${m.topPad + shown.length * (m.thumbH + m.gap)}px`;
+    add.style.left = `${thumbX}px`;
+    add.style.width = `${visualW}px`;
+    add.style.marginLeft = "0";
   }
-
-  persistSession();
 }
 
 function onCardPointer(e, id) {
@@ -819,8 +922,46 @@ function onCardPointer(e, id) {
   const i = os.cards.findIndex((c) => c.id === id);
   const card = os.cards[i];
   if (!card || !inMode(card) || card.state === "maximized" || card.state === "minimized") return;
-  if (i !== os.active) return;
 
+  if (currentLayout() === "cards") {
+    if (i !== os.active) {
+      window.addEventListener("pointerup", () => focusCardAt(i), { once: true });
+      return;
+    }
+    const startX = e.clientX, startY = e.clientY;
+    let moved = false;
+    const vis = visibleCards();
+    const activeVis = vis.findIndex((c) => c === card);
+    const step = cardStep();
+    const move = (ev) => {
+      const dx = ev.clientX - startX, dy = ev.clientY - startY;
+      if (Math.hypot(dx, dy) > 8) moved = true;
+      if (!moved) return;
+      vis.forEach((c) => c.el.classList.add("dragging"));
+      vis.forEach((c, idx) => {
+        const offset = wrapOffset(idx, activeVis, vis.length);
+        const abs = Math.abs(offset);
+        const x = offset * step + dx * 0.7;
+        const s = offset === 0 ? 1 : Math.max(0.78, 1 - abs * 0.1);
+        c.el.style.transform = `translate(-50%,-50%) translateX(${x}px) scale(${s})`;
+      });
+    };
+    const up = (ev) => {
+      window.removeEventListener("pointermove", move);
+      window.removeEventListener("pointerup", up);
+      vis.forEach((c) => c.el.classList.remove("dragging"));
+      const dx = ev.clientX - startX;
+      if (!moved) return;
+      if (dx < -50) focusBy(1);
+      else if (dx > 50) focusBy(-1);
+      else layout();
+    };
+    window.addEventListener("pointermove", move);
+    window.addEventListener("pointerup", up);
+    return;
+  }
+
+  if (i !== os.active) return;
   const startX = e.clientX, startY = e.clientY;
   let moved = false;
   const move = (ev) => {

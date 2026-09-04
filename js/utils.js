@@ -17,6 +17,7 @@ const STORE = {
   pin: "palm.pin",
   mode: "palm.mode",
   modeActive: "palm.modeActive",
+  layout: "palm.layout",
   places: "palm.places",
   mapHere: "palm.mapHere",
   health: "palm.health",

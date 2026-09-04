@@ -12,8 +12,10 @@ window.addEventListener("keydown", (e) => {
 window.addEventListener("resize", () => layout());
 
 applyTheme(load(STORE.theme, "warm"));
+applyLayout(load(STORE.layout, "stage"), { skipLayout: true });
 paintStatusMode();
 bindStatusMode();
+bindStatusLayout();
 renderDock();
 bindCardInteractions();
 tickClock();
