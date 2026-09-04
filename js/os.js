@@ -766,7 +766,7 @@ function stageMetrics() {
   const topPad = 8;
   const gap = 18;
   const fit = Math.max(1, Math.min(4, Math.floor((h - topPad - plusH) / Math.max(thumbH + gap, 1))));
-  return { rail, thumbW, thumbH, scale, tilt, mainLeft, mainPad, mainW, mainH, topPad, gap, fit };
+  return { rail, thumbW, thumbH, scale, tilt, mainLeft, mainPad, mainW, mainH, topPad, gap, fit, h, plusH };
 }
 
 function layout() {
@@ -781,7 +781,7 @@ function layout() {
     c.el.classList.toggle("maximized", on && c.state === "maximized");
     c.el.classList.toggle("minimized", on && c.state === "minimized");
     if (!on) {
-      c.el.classList.remove("active", "is-thumb");
+      c.el.classList.remove("active", "is-thumb", "is-thumb-stack");
     }
   });
 
@@ -791,7 +791,7 @@ function layout() {
   if (maxed) {
     os.cards.forEach((c) => {
       if (!inMode(c)) return;
-      c.el.classList.remove("is-thumb");
+      c.el.classList.remove("is-thumb", "is-thumb-stack");
       if (c === maxed) {
         c.el.classList.add("active");
         c.el.style.opacity = "1";
@@ -837,7 +837,7 @@ function layoutCards(vis, extraX = 0, extraY = 0) {
     const offset = wrapOffset(i, activeVis, vis.length);
     const abs = Math.abs(offset);
     c.el.classList.toggle("active", offset === 0);
-    c.el.classList.remove("is-thumb");
+    c.el.classList.remove("is-thumb", "is-thumb-stack");
     c.el.style.width = `${appWidth()}px`;
     c.el.style.height = "";
     c.el.style.zIndex = String(100 - abs);
@@ -854,6 +854,26 @@ function layoutCards(vis, extraX = 0, extraY = 0) {
   });
 }
 
+function stageThumbGroups(others) {
+  const groups = [];
+  const stacks = new Map();
+  others.forEach((c) => {
+    const app = cardApp(c);
+    if (!isMultiApp(app)) {
+      groups.push([c]);
+      return;
+    }
+    let g = stacks.get(app);
+    if (!g) {
+      g = [];
+      stacks.set(app, g);
+      groups.push(g);
+    }
+    g.push(c);
+  });
+  return groups;
+}
+
 function layoutStage(vis) {
   let active = os.cards[os.active];
   if (!vis.includes(active) && vis.length) {
@@ -863,8 +883,9 @@ function layoutStage(vis) {
 
   const m = stageMetrics();
   const others = vis.filter((c) => c !== active).reverse();
-  const shown = others.slice(0, m.fit);
-  const hidden = others.slice(m.fit);
+  const groups = stageThumbGroups(others);
+  const peek = 28;
+  const peekX = 7;
   const visualW = Math.round(m.thumbW * Math.cos((m.tilt * Math.PI) / 180));
   const thumbX = Math.round((m.rail - visualW) / 2);
   const thumbXf = `perspective(900px) rotateY(${m.tilt}deg) scale(${m.scale})`;
@@ -878,7 +899,7 @@ function layoutStage(vis) {
 
   if (active) {
     active.el.classList.add("active");
-    active.el.classList.remove("is-thumb");
+    active.el.classList.remove("is-thumb", "is-thumb-stack");
     active.el.style.opacity = "1";
     active.el.style.pointerEvents = "auto";
     active.el.style.zIndex = "20";
@@ -887,19 +908,35 @@ function layoutStage(vis) {
     active.el.style.transform = "none";
   }
 
-  shown.forEach((c, i) => {
-    c.el.classList.remove("active");
-    c.el.classList.add("is-thumb");
-    c.el.style.opacity = "1";
-    c.el.style.pointerEvents = "auto";
-    c.el.style.zIndex = String(12 - i);
-    c.el.style.left = `${thumbX}px`;
-    c.el.style.top = `${m.topPad + i * (m.thumbH + m.gap)}px`;
-    c.el.style.transform = thumbXf;
+  const hidden = [];
+  let y = m.topPad;
+  let slot = 0;
+  let overflow = false;
+  groups.forEach((group) => {
+    const extra = Math.max(0, group.length - 1) * peek;
+    const blockH = m.thumbH + extra;
+    if (overflow || slot >= m.fit || y + blockH + m.plusH > m.h) {
+      overflow = true;
+      hidden.push(...group);
+      return;
+    }
+    group.forEach((c, k) => {
+      c.el.classList.remove("active");
+      c.el.classList.add("is-thumb");
+      c.el.classList.toggle("is-thumb-stack", group.length > 1);
+      c.el.style.opacity = "1";
+      c.el.style.pointerEvents = "auto";
+      c.el.style.zIndex = String(16 - slot * 4 - k);
+      c.el.style.left = `${thumbX + k * peekX}px`;
+      c.el.style.top = `${y + k * peek}px`;
+      c.el.style.transform = thumbXf;
+    });
+    y += blockH + m.gap;
+    slot += 1;
   });
 
   hidden.forEach((c) => {
-    c.el.classList.remove("active", "is-thumb");
+    c.el.classList.remove("active", "is-thumb", "is-thumb-stack");
     c.el.style.opacity = "0";
     c.el.style.pointerEvents = "none";
     c.el.style.zIndex = "1";
@@ -910,7 +947,7 @@ function layoutStage(vis) {
 
   const add = document.getElementById("stageAdd");
   if (add) {
-    add.style.top = `${m.topPad + shown.length * (m.thumbH + m.gap)}px`;
+    add.style.top = `${y}px`;
     add.style.left = `${thumbX}px`;
     add.style.width = `${visualW}px`;
     add.style.marginLeft = "0";

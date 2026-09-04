@@ -393,6 +393,11 @@ button { cursor: pointer; border: none; background: none; color: inherit; }
   );
   pointer-events: auto;
 }
+.card.is-thumb.is-thumb-stack {
+  box-shadow:
+    -8px 10px 22px color-mix(in srgb, var(--ink) 26%, transparent),
+    0 0 0 1px rgba(255, 255, 255, 0.5);
+}
 .card.is-thumb .close { display: none; }
 .card:not(.active):not(.is-thumb) {
   cursor: pointer;
