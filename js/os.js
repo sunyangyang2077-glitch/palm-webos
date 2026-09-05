@@ -607,7 +607,7 @@ function closeApp(id) {
 }
 
 function syncWinButtons(card) {
-  const fsBtn = card.el.querySelector(".draw-fs, .games-fs, .video-fs, .maps-fs");
+  const fsBtn = card.el.querySelector(".draw-fs, .games-fs, .video-fs, .maps-fs, .pt-fs");
   if (!fsBtn) return;
   const maxed = card.state === "maximized";
   fsBtn.textContent = maxed ? "退出全屏" : "全屏";
@@ -745,7 +745,7 @@ function appWidth() {
 
 function cardStep() {
   const stage = document.getElementById("stage");
-  return Math.max(88, Math.min(stage.clientWidth * 0.14, 126));
+  return Math.max(62, Math.min(stage.clientWidth * 0.1, 92));
 }
 
 function stageMetrics() {
@@ -955,7 +955,7 @@ function layoutStage(vis) {
 }
 
 function onCardPointer(e, id) {
-  if (e.target.closest("button, input, textarea, select, canvas, a, iframe, audio, video, .lightbox, .draw-bar, .draw-viewport, .photo-del, .min-chip, .todo-ord, .games-grid, .games-frame, .music-now, .video-stage, .media-row, .video-tile, .video-grid, .asset-cats, .asset-grid, .asset-hero, .book-cats, .book-grid, .book-hero, .maps-view, .map-hud, .map-dock, .map-cities, .health-cal, .health-plot, .reading-cal, .mind-board, .cy-list, .cy-detail")) return;
+  if (e.target.closest("button, input, textarea, select, canvas, a, iframe, audio, video, .lightbox, .draw-bar, .draw-viewport, .photo-del, .min-chip, .todo-ord, .games-grid, .games-frame, .music-now, .video-stage, .media-row, .video-tile, .video-grid, .asset-cats, .asset-grid, .asset-hero, .book-cats, .book-grid, .book-hero, .maps-view, .map-hud, .map-dock, .map-cities, .health-cal, .health-plot, .reading-cal, .mind-board, .cy-list, .cy-detail, .pt-table, .pt-modes, .pt-pop")) return;
   const i = os.cards.findIndex((c) => c.id === id);
   const card = os.cards[i];
   if (!card || !inMode(card) || card.state === "maximized" || card.state === "minimized") return;

@@ -24,6 +24,7 @@ const ICONS = {
   launcher: `<svg viewBox="0 0 46 46"><rect width="46" height="46" rx="12" fill="#ece2d4"/>${[0, 1, 2].flatMap((y) => [0, 1, 2].map((x) => `<circle cx="${14.7 + x * 8.3}" cy="${14.7 + y * 8.3}" r="3.4" fill="#6a5a4a"/>`)).join("")}</svg>`,
   settings: `<svg viewBox="0 0 46 46"><rect width="46" height="46" rx="12" fill="#8a8178"/><g transform="translate(23 23)" fill="#f7f1e8">${[0, 45, 90, 135, 180, 225, 270, 315].map((a) => `<rect x="-2.4" y="-14.4" width="4.8" height="7.6" rx="2.4" transform="rotate(${a})"/>`).join("")}<circle r="8.2"/><circle r="4.4" fill="#8a8178"/></g></svg>`,
   games: `<svg viewBox="0 0 46 46"><rect width="46" height="46" rx="12" fill="#c4a06a"/><path d="M10 18h26l-3 18H13z" fill="#efe0c4"/><path d="M8 14h18l3 4H11z" fill="#d7b07a"/><circle cx="18" cy="28" r="3.2" fill="#e8c85a"/><circle cx="28" cy="28" r="3.2" fill="#2a2428"/></svg>`,
+  periodic: `<svg viewBox="0 0 46 46"><rect width="46" height="46" rx="12" fill="#3d5c6e"/><rect x="7" y="8" width="6" height="6" rx="1.2" fill="#e07a4a"/><rect x="33" y="8" width="6" height="6" rx="1.2" fill="#7eb1c9"/><rect x="7" y="16" width="6" height="6" rx="1.2" fill="#e09a4a"/><rect x="14" y="16" width="6" height="6" rx="1.2" fill="#e8c85a"/><rect x="26" y="16" width="6" height="6" rx="1.2" fill="#8fbf7a"/><rect x="33" y="16" width="6" height="6" rx="1.2" fill="#7eb1c9"/><rect x="7" y="24" width="32" height="6" rx="1.2" fill="#6a8aa8"/><rect x="10" y="33" width="26" height="5" rx="1.2" fill="#8e6cc0"/></svg>`,
   "hound-fox": `<svg viewBox="0 0 46 46"><rect width="46" height="46" rx="12" fill="#6b4228"/><rect x="8" y="8" width="15" height="15" fill="#8a5a38"/><rect x="23" y="8" width="15" height="15" fill="#5a3420"/><rect x="8" y="23" width="15" height="15" fill="#5a3420"/><rect x="23" y="23" width="15" height="15" fill="#8a5a38"/><circle cx="15.5" cy="15.5" r="4.6" fill="#e8c85a"/><circle cx="30.5" cy="30.5" r="4.6" fill="#1c181c"/></svg>`
 };
 
@@ -40,6 +41,7 @@ const APPS = [
   { id: "books", name: "图书", modes: ["study"] },
   { id: "reading", name: "读书管理", modes: ["study"] },
   { id: "chengyu", name: "成语", modes: ["study"] },
+  { id: "periodic", name: "元素周期表", modes: ["study"] },
   { id: "photos", name: "相册", modes: ["life", "travel"] },
   { id: "music", name: "音乐", modes: ["life"] },
   { id: "video", name: "视频", modes: ["life"] },

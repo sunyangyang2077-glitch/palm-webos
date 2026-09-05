@@ -22,7 +22,8 @@ const STORE = {
   mapHere: "palm.mapHere",
   health: "palm.health",
   reading: "palm.reading",
-  chengyu: "palm.chengyu"
+  chengyu: "palm.chengyu",
+  periodic: "palm.periodic"
 };
 
 const THEMES = [
